@@ -6,12 +6,15 @@ import { CLIENT_ID, forgetToken, prepareAuth, signIn, storedToken } from './yout
 import { loadShop, saveShop } from './youtube/cache';
 import { mapShop } from './youtube/map';
 
-/**
- * Narrowest shop width in frame pixels. The stage is a centered 1280 frame;
- * below 1560 the enlarged player panel would reach the record and tonearm.
- */
-const FRAME_W = 1560;
+/** Narrowest shop width in frame pixels: the centered 1280 stage frame. */
+const FRAME_W = 1280;
 const FRAME_H = 920;
+/** The record's right edge when out, from the stage frame's left (445 + 180 + 290). */
+const RECORD_RIGHT = 915;
+/** Player panel: 290 wide, 32 from the right edge (style.css). */
+const PANEL_W = 290;
+const PANEL_RIGHT = 32;
+const PANEL_GAP = 12;
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('#app not found');
@@ -23,13 +26,26 @@ app.append(shop.root);
  * Scale the 920-tall reference frame to fit the window. The shop is as wide as
  * the window (in frame pixels), so crates and the wall reach both edges.
  * The player panel is scaled back up so the YouTube player is never shown
- * smaller than its real size (YouTube's minimum is 200×200).
+ * smaller than its real 200×200 (YouTube's minimum).
  */
 function fit(): void {
-  const scale = Math.min(window.innerHeight / FRAME_H, window.innerWidth / FRAME_W);
-  shop.root.style.width = `${window.innerWidth / scale}px`;
+  // Widen the frame until the (scaled-back-up) panel clears the record.
+  let minW = FRAME_W;
+  let scale = 1;
+  let k = 1;
+  let width = 0;
+  for (let i = 0; i < 60; i++) {
+    scale = Math.min(window.innerHeight / FRAME_H, window.innerWidth / minW);
+    k = scale < 1 ? 1 / scale : 1;
+    width = window.innerWidth / scale;
+    const panelLeft = width - PANEL_RIGHT - PANEL_W * k;
+    const recordRight = (width - FRAME_W) / 2 + RECORD_RIGHT;
+    if (panelLeft >= recordRight + PANEL_GAP) break;
+    minW += 20;
+  }
+  shop.root.style.width = `${width}px`;
   shop.root.style.transform = `scale(${scale})`;
-  shop.root.style.setProperty('--panel-k', String(scale < 1 ? 1 / scale : 1));
+  shop.root.style.setProperty('--panel-k', String(k));
 }
 
 fit();

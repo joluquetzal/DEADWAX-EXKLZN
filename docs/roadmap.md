@@ -14,6 +14,7 @@ status: active
 ## Pivots
 
 - 2026-12-03 · Player at real size · the panel scales back up when the shop is scaled down, so the YouTube player never shows smaller than 360×202.
+- 2026-12-03 · Small player · the player is a 200×200 square (YouTube's minimum) instead of 360×202, the panel shrinks to 290 wide and the shop's minimum width is back to 1280.
 
 ## UI · Stage and crates
 

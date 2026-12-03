@@ -68,7 +68,8 @@ Testing mode that only you use. Choose **Continue**.
 ## How it fits YouTube's rules
 
 - The YouTube player is shown as YouTube draws it, never covered or restyled, and
-  never smaller than 360×202 on screen. Our controls sit next to it.
+  never smaller than YouTube's minimum of 200×200 on screen (it is exactly that:
+  a square). Our controls sit next to it.
 - Read-only access (`youtube.readonly`); the sign-in token stays in this browser tab.
 - Each API page costs 1 unit of the 10,000-unit daily quota. A refresh costs about
   one unit per playlist plus one per 50 songs.

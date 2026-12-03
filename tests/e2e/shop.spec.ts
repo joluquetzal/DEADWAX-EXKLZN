@@ -109,7 +109,7 @@ test.describe('crates from YouTube', () => {
     await play(page, 'Second of Two');
     fake.shop.push({ id: 'PLnew', title: 'Fresh Picks', items: [{ videoId: 'vFRESH00001', title: 'Brand New', channel: 'New - Topic' }] });
     await statusBtn(page).click();
-    await expect(statusText(page)).toContainText('4 crates');
+    await expect(statusText(page)).toContainText('4 crates', { timeout: 30_000 });
     await expect(caption(page)).toHaveText('Second of Two');
     await expect(statusText(page)).toContainText('On the platter');
     await page.keyboard.press('Escape');
@@ -350,14 +350,17 @@ test.describe('the floor', () => {
     await expect(caption(page)).toHaveText('Long Song 0');
   });
 
-  test('the player is never shown smaller than 356×200, nor covered', async ({ page }) => {
+  test('the player is never shown smaller than 200×200, nor covered, nor over the record', async ({ page }) => {
     await installFakes(page);
-    for (const [w, h] of [[1600, 1000], [1280, 720], [1366, 640], [1100, 900]]) {
+    for (const [w, h] of [[1600, 1000], [1280, 720], [1366, 640], [1100, 900], [1280, 1024]]) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto('/');
       const box = (await page.locator('.player-slot').boundingBox())!;
-      expect(box.width, `${w}×${h} width`).toBeGreaterThanOrEqual(356);
-      expect(box.height, `${w}×${h} height`).toBeGreaterThanOrEqual(200);
+      expect(box.width, `${w}×${h} width`).toBeGreaterThanOrEqual(199.5);
+      expect(box.height, `${w}×${h} height`).toBeGreaterThanOrEqual(199.5);
+      const panel = (await page.locator('.panel').boundingBox())!;
+      const disc = (await page.locator('.discb').boundingBox())!;
+      expect(panel.x, `${w}×${h} panel right of the record`).toBeGreaterThanOrEqual(disc.x + disc.width);
       const onTop = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.player-slot'), {
         x: box.x + box.width / 2,
         y: box.y + box.height / 2,

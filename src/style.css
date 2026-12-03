@@ -548,10 +548,10 @@ button {
 
 /*
  * YouTube's terms: the player stays visible, uncovered, at least 200×200.
- * 360 wide at 16:9 = 202.5 tall. Controls sit in a column beside it so the
- * panel (226 tall) fits between the tonearm's reach (y ≈ 348) and the crate
- * tops (y = 580). The shop is at least 1560 wide (main.ts), which keeps the
- * panel clear of the record and the tonearm. When the shop is scaled down,
+ * It is exactly that: a 200×200 square (YouTube letterboxes the video inside).
+ * Controls sit in a column beside it, so the panel (290×224) fits between the
+ * tonearm's reach (y ≈ 348) and the crate tops (y = 580), and right of the
+ * record even in the narrowest (1280) shop. When the shop is scaled down,
  * --panel-k scales the panel back up so the player keeps its real size.
  */
 .panel {
@@ -572,9 +572,9 @@ button {
 }
 
 .player-slot {
-  flex: 0 0 360px;
-  width: 360px;
-  aspect-ratio: 16 / 9;
+  flex: 0 0 200px;
+  width: 200px;
+  height: 200px;
   background: #000000;
   border-radius: 8px;
   display: flex;
@@ -582,9 +582,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 24px;
+  padding: 0 18px;
   color: #b6b0a6;
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.4;
   text-align: center;
   overflow: hidden;
