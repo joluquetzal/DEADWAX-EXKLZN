@@ -9,13 +9,14 @@ made), mobile, public deployment.
 
 How it's written: see the top of cc-hub's `docs/roadmap.md`.
 
-status: active
+status: done
 
 ## Pivots
 
 - 2026-12-03 · Player at real size · the panel scales back up when the shop is scaled down, so the YouTube player never shows smaller than 360×202.
 - 2026-12-03 · Small player · the player is a 200×200 square (YouTube's minimum) instead of 360×202, the panel shrinks to 290 wide and the shop's minimum width is back to 1280.
 - 2026-12-03 · Finding · with many playlists: A–Z crate tabs, type to dig, song letters (mockup ideas A, D and E chosen).
+- 2026-12-03 · Finished · the shop is done for now; the open questions stay at their defaults.
 
 ## UI · Stage and crates
 
@@ -75,5 +76,5 @@ status: active
 
 ## Open questions
 
-- Picking a song: auto-play (current default) or the demo's click on DROP?
-- Crate order: as YouTube returns them, alphabetical, or drag-to-arrange?
+- Picking a song: auto-play (current default) or the demo's click on DROP? Kept at auto-play for now.
+- Crate order: as YouTube returns them, alphabetical, or drag-to-arrange? Kept in YouTube's order for now.
