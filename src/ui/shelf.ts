@@ -1,0 +1,106 @@
+// The open crate: a long wooden crate with the divider card, spines and a front lip.
+import type { Track } from '../data/types';
+import { INK } from '../lib/color';
+import { h } from './dom';
+import type { CardStyle } from './crates';
+import { FONT, stickerEl } from './stickers';
+import { LIP_STICKERS } from './wall';
+
+export const DIVIDER_W = 150;
+export const DIVIDER_MARGIN = 14;
+export const SPINE_GAP = 4;
+
+export function dividerEl(name: string, cd: CardStyle): HTMLElement {
+  return h(
+    'div',
+    {
+      class: 'rise',
+      style:
+        `position:relative;flex:0 0 ${DIVIDER_W}px;height:300px;margin:0 ${DIVIDER_MARGIN}px;box-sizing:border-box;` +
+        `background:${cd.bg};border:2px solid ${INK};border-radius:8px 8px 0 0;padding:14px 14px 0;` +
+        'transform:rotate(-1.5deg);box-shadow:0 3px 6px rgba(0,0,0,0.3);animation-delay:0ms',
+    },
+    h(
+      'div',
+      {
+        style: `font-family:${cd.font};font-size:${Math.round(cd.fs * 1.4)}px;line-height:1.05;text-transform:${cd.cs};color:${INK}`,
+      },
+      name,
+    ),
+  );
+}
+
+export interface SpineEl {
+  root: HTMLButtonElement;
+  /** The moving part: pulled up when picked, hidden while on the wall. */
+  inner: HTMLElement;
+}
+
+export function spineEl(t: Track, delay: number, onPick: (e: MouseEvent) => void): SpineEl {
+  const inner = h(
+    'span',
+    {
+      class: 'spi',
+      style:
+        `position:absolute;inset:0;box-sizing:border-box;background:${t.c1};color:${t.fg};border:2px solid ${INK};` +
+        `border-radius:3px 3px 0 0;box-shadow:inset 0 12px 0 ${t.c2},inset 3px 0 0 rgba(255,255,255,0.25)`,
+    },
+    h(
+      'span',
+      {
+        style:
+          'position:absolute;left:0;right:0;top:20px;bottom:70px;display:flex;align-items:center;justify-content:flex-start;' +
+          'gap:8px;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;overflow:hidden',
+      },
+      h('span', { style: `font-family:${FONT.block};font-size:13px;line-height:1` }, t.title),
+      h('span', { style: 'font-size:10px;line-height:1' }, t.artist),
+    ),
+  );
+  const root = h(
+    'button',
+    {
+      class: 'sp rise',
+      'data-cur': 'sp',
+      'aria-label': `Pull out ${t.title} by ${t.artist}`,
+      style: `pointer-events:auto;position:relative;flex:0 0 ${t.spineW}px;height:${t.spineH}px;animation-delay:${delay}ms`,
+      onclick: onPick,
+    },
+    inner,
+  );
+  return { root, inner };
+}
+
+/** Dark wood back panel behind the spines. */
+export function shelfBackEl(): HTMLElement {
+  return h('span', {
+    'aria-hidden': 'true',
+    class: 'rise-fast',
+    style:
+      'position:absolute;left:0;right:0;bottom:0;height:262px;z-index:4;' +
+      'background:repeating-linear-gradient(90deg,rgba(0,0,0,0.08) 0 2px,transparent 2px 9px),#6b4a24;border-top:4px solid #4a3218',
+  });
+}
+
+/** The 80 px wooden front lip with stickers and the "dig gently please" note. */
+export function shelfLipEl(): HTMLElement {
+  return h(
+    'div',
+    {
+      class: 'rise-fast',
+      style:
+        'position:absolute;left:0;right:0;bottom:0;height:80px;z-index:7;box-sizing:border-box;overflow:hidden;' +
+        'background:repeating-linear-gradient(180deg,#c99a5b 0 37px,#8f6a38 37px 40px);border-top:3px solid #6b4a24;' +
+        'box-shadow:0 -6px 12px rgba(40,12,8,0.35)',
+    },
+    h('span', { 'aria-hidden': 'true', style: 'position:absolute;inset:0;display:block' }, ...LIP_STICKERS.map((s) => stickerEl(s).root)),
+    h(
+      'span',
+      {
+        style:
+          `position:absolute;left:30%;top:20px;background:#fff8e6;border:2px solid ${INK};padding:2px 12px;` +
+          `transform:rotate(-2deg);font-family:${FONT.pen};font-weight:600;font-size:23px;color:#14307a`,
+      },
+      'dig gently please',
+    ),
+  );
+}
