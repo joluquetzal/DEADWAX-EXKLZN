@@ -116,17 +116,35 @@ interface CoverSide {
   label: HTMLElement;
 }
 
-/** One item along the open crate (one copy of the loop). track null = the divider card. */
-interface ShelfItem {
+/**
+ * One item along the floor's track (one copy of the loop): a crate on the
+ * crates screen; a spine, or the divider card (neither set), in an open crate.
+ */
+interface FloorItem {
   x: number;
   w: number;
-  track: Track | null;
+  track?: Track;
+  crate?: Playlist;
+}
+
+/** What's on the floor. Only items near the viewport are in the DOM (see syncFloor). */
+interface Floor {
+  /** The open crate, or null on the crates screen. */
+  pl: Playlist | null;
+  items: FloorItem[];
+  copies: number;
+  /** Crates that rise in when first mounted (new to the floor). */
+  fresh: Set<string>;
 }
 
 interface Mounted {
   el: HTMLElement;
+  /** A spine's moving part. */
   inner: HTMLElement | null;
   track: Track | null;
+  /** A crate's front record (lifted while the crate opens). */
+  face: HTMLElement | null;
+  crate: Playlist | null;
   x: number;
 }
 
@@ -244,8 +262,13 @@ export class Shop {
   /** Set by setPlaylists: rebuild the floor, animating only crates not shown before. */
   private floorStale = false;
   private cratesShown = new Set<string>();
-  private crateFaces: { id: string; face: HTMLElement }[] = [];
-  private shelf: { pl: Playlist; items: ShelfItem[]; copies: number } | null = null;
+  private floor: Floor | null = null;
+  /** Last transforms written by the motion loop (skip identical writes). */
+  private lastTrackTransform = '';
+  private lastDiscTransform = '';
+  /** Tracks whose colour arrived, re-rendered together once per frame. */
+  private colored = new Set<Track>();
+  private colorFrame = 0;
   private mounted = new Map<string, Mounted>();
   private lastShift = Number.NaN;
 
@@ -550,36 +573,26 @@ export class Shop {
     return pl.tracks;
   }
 
+  /** animateAll: every crate rises (entering the screen); else only crates not shown before. */
   private buildCrates(animateAll: boolean): void {
     const width = this.root.offsetWidth;
     const lists = this.visibleCrates();
-    this.total = lists.length * (CRATE_W + CRATE_GAP);
+    const step = CRATE_W + CRATE_GAP;
+    this.total = lists.length * step;
     this.loop = this.total > width - TRACK_LEFT * 2;
     const copies = this.loop ? Math.ceil(width / this.total) + 2 : 1;
-    const track = this.trackEl(CRATES_BOTTOM, CRATE_GAP);
-    this.crateFaces = [];
-    let fresh = 0;
-    const freshDelay = new Map<string, number>();
-    for (const pl of lists) {
-      if (animateAll || !this.cratesShown.has(pl.id)) freshDelay.set(pl.id, Math.min(900, fresh++ * 70));
-    }
-    for (let c = 0; c < copies; c++) {
-      for (const pl of lists) {
-        const el = crateEl(pl, freshDelay.get(pl.id) ?? null, (e) => this.openCrate(pl, e));
-        this.crateFaces.push({ id: pl.id, face: el.face });
-        track.append(el.root);
-      }
-    }
+    const fresh = new Set(lists.filter((pl) => animateAll || !this.cratesShown.has(pl.id)).map((pl) => pl.id));
     this.cratesShown = new Set(lists.map((l) => l.id));
-    this.track = track;
-    this.shelf = null;
+    this.floor = { pl: null, items: lists.map((pl, i) => ({ x: i * step, w: CRATE_W, crate: pl })), copies, fresh };
     this.mounted.clear();
-    this.bottom.replaceChildren(track);
+    this.track = this.trackEl(CRATES_BOTTOM);
+    this.bottom.replaceChildren(this.track);
+    this.syncFloor(true);
   }
 
   private buildShelf(open: Playlist, entering: boolean): void {
     const width = this.root.offsetWidth;
-    const items: ShelfItem[] = [{ x: 0, w: DIVIDER_W + DIVIDER_MARGIN * 2, track: null }];
+    const items: FloorItem[] = [{ x: 0, w: DIVIDER_W + DIVIDER_MARGIN * 2 }];
     let x = DIVIDER_W + DIVIDER_MARGIN * 2 + SPINE_GAP;
     for (const t of this.visibleTracks(open)) {
       items.push({ x, w: t.spineW, track: t });
@@ -588,17 +601,16 @@ export class Shop {
     this.total = x;
     this.loop = this.total > width - TRACK_LEFT * 2; // short lists don't loop
     const copies = this.loop ? Math.ceil(width / this.total) + 2 : 1;
-    const track = this.trackEl(20, SPINE_GAP);
-    this.shelf = { pl: open, items, copies };
-    this.crateFaces = [];
+    this.floor = { pl: open, items, copies, fresh: new Set() };
     this.mounted.clear();
-    this.track = track;
-    this.bottom.replaceChildren(shelfBackEl(), track, shelfLipEl(this.songBar));
-    this.syncShelf(entering);
+    this.track = this.trackEl(20);
+    this.bottom.replaceChildren(shelfBackEl(), this.track, shelfLipEl(this.songBar));
+    this.syncFloor(entering);
   }
 
-  private trackEl(bottom: number, gap: number): HTMLElement {
-    return h('div', { class: 'track', style: `bottom:${bottom}px;gap:${gap}px` });
+  private trackEl(bottom: number): HTMLElement {
+    this.lastTrackTransform = '';
+    return h('div', { class: 'track', style: `bottom:${bottom}px` });
   }
 
   /** How far the looping track is shifted left (track coordinates). */
@@ -608,26 +620,31 @@ export class Shop {
     return this.total + m;
   }
 
-  /** Mount the spines near the viewport, unmount the rest. */
-  private syncShelf(entering = false): void {
-    const shelf = this.shelf;
+  /**
+   * Mount the crates or spines near the viewport, unmount the rest. With 40
+   * playlists the looping floor would otherwise hold ~120 crates (and their
+   * images), all re-painted and hit-tested on every change.
+   */
+  private syncFloor(entering = false): void {
+    const floor = this.floor;
     const track = this.track;
-    if (!shelf || !track) return;
+    if (!floor || !track) return;
     const shift = this.shift();
     this.lastShift = shift;
     const width = this.root.offsetWidth;
-    const lo = shift - TRACK_LEFT - SHELF_MARGIN;
-    const hi = shift - TRACK_LEFT + width + SHELF_MARGIN;
+    const left = shift - TRACK_LEFT; // track x at the window's left edge
+    const lo = left - SHELF_MARGIN;
+    const hi = left + width + SHELF_MARGIN;
     const want = new Set<string>();
-    for (let c = 0; c < shelf.copies; c++) {
+    for (let c = 0; c < floor.copies; c++) {
       const base = c * this.total;
       if (base + this.total < lo || base > hi) continue;
-      shelf.items.forEach((it, i) => {
+      floor.items.forEach((it, i) => {
         const x = base + it.x;
         if (x + it.w < lo || x > hi) return;
         const key = `${c}:${i}`;
         want.add(key);
-        if (!this.mounted.has(key)) this.mount(key, it, x, entering);
+        if (!this.mounted.has(key)) this.mount(key, it, x, entering ? left : null);
       });
     }
     for (const [key, m] of this.mounted) {
@@ -638,17 +655,27 @@ export class Shop {
     }
   }
 
-  private mount(key: string, it: ShelfItem, x: number, entering: boolean, before?: Element): void {
-    const shelf = this.shelf!;
+  /** enterFrom: the track x at the window's left edge when entering (stagger from there), else null. */
+  private mount(key: string, it: FloorItem, x: number, enterFrom: number | null, before?: Element): void {
+    const floor = this.floor!;
     let m: Mounted;
-    if (it.track) {
+    if (it.crate) {
+      const pl = it.crate;
+      const rank = enterFrom == null ? 0 : Math.max(0, Math.round((x - enterFrom) / (CRATE_W + CRATE_GAP)));
+      const delay = enterFrom != null && floor.fresh.has(pl.id) ? Math.min(900, rank * 70) : null;
+      const el = crateEl(pl, x, delay, (e) => this.openCrate(pl, e));
+      el.face.style.transform = `translateY(${this.s.crPull === pl.id ? -80 : 0}px)`;
+      m = { el: el.root, inner: null, track: null, face: el.face, crate: pl, x };
+    } else if (it.track && floor.pl) {
       const t = it.track;
-      const delay = entering ? Math.min(900, 40 + t.index * 28) : null;
-      const sp = spineEl(t, x, delay, (e) => this.pickSpine(shelf.pl, t.index, e));
-      m = { el: sp.root, inner: sp.inner, track: t, x };
+      const open = floor.pl;
+      const delay = enterFrom != null ? Math.min(900, 40 + t.index * 28) : null;
+      const sp = spineEl(t, x, delay, (e) => this.pickSpine(open, t.index, e));
+      m = { el: sp.root, inner: sp.inner, track: t, face: null, crate: null, x };
       this.applySpine(m);
     } else {
-      m = { el: dividerEl(shelf.pl.name, cardFor(shelf.pl.index), x, entering ? 0 : null), inner: null, track: null, x };
+      const open = floor.pl!;
+      m = { el: dividerEl(open.name, cardFor(open.index), x, enterFrom != null ? 0 : null), inner: null, track: null, face: null, crate: null, x };
     }
     this.mounted.set(key, m);
     if (before) this.track!.insertBefore(m.el, before);
@@ -657,22 +684,22 @@ export class Shop {
 
   /** Re-render a track's spines (colour arrived, or it turned unplayable). */
   private remountTrack(t: Track): void {
-    const shelf = this.shelf;
-    if (!shelf) return;
+    if (!this.floor?.pl) return;
     // Snapshot first: mount() re-adds the key, which a live Map iteration would visit again.
     const hits = [...this.mounted].filter(([, m]) => m.track === t);
     for (const [key, m] of hits) {
       const next = m.el.nextSibling as Element | null;
       m.el.remove();
       this.mounted.delete(key);
-      this.mount(key, { x: m.x, w: t.spineW, track: t }, m.x, false, next ?? undefined);
+      this.mount(key, { x: m.x, w: t.spineW, track: t }, m.x, null, next ?? undefined);
     }
   }
 
   private applySpine(m: Mounted): void {
-    if (!m.inner || !m.track || !this.shelf) return;
+    const open = this.floor?.pl;
+    if (!m.inner || !m.track || !open) return;
     const s = this.s;
-    const onStage = s.nowPl === this.shelf.pl.id ? s.rec : -1;
+    const onStage = s.nowPl === open.id ? s.rec : -1;
     // The picked spine's slot stays empty while its record is on the wall.
     const out = m.track.index === onStage && !s.discIn;
     const pulling = s.pulling === m.track.index;
@@ -795,8 +822,10 @@ export class Shop {
       else this.buildCrates(entering);
     }
     this.updateFinding(open);
-    for (const c of this.crateFaces) c.face.style.transform = `translateY(${s.crPull === c.id ? -80 : 0}px)`;
-    for (const m of this.mounted.values()) this.applySpine(m);
+    for (const m of this.mounted.values()) {
+      if (m.face && m.crate) m.face.style.transform = `translateY(${s.crPull === m.crate.id ? -80 : 0}px)`;
+      else this.applySpine(m);
+    }
 
     this.updateCursor();
   }
@@ -863,15 +892,23 @@ export class Shop {
     this.off += (this.tgt - this.off) * (1 - Math.exp(-(this.dragging ? GLIDE_K_DRAG : GLIDE_K) * dt));
     if (this.track) {
       const shift = this.shift();
-      this.track.style.transform = shift ? `translateX(${(-shift).toFixed(1)}px)` : 'none';
-      if (this.shelf && Math.abs(shift - this.lastShift) > 24) this.syncShelf();
+      const tr = shift ? `translateX(${(-shift).toFixed(1)}px)` : 'none';
+      if (tr !== this.lastTrackTransform) {
+        this.track.style.transform = tr;
+        this.lastTrackTransform = tr;
+      }
+      if (this.floor && Math.abs(shift - this.lastShift) > 24) this.syncFloor();
     }
 
     // Record spin eases up to 33⅓ rpm and back down to 0.
     const target = this.spinning ? SPIN_RPM : 0;
     this.spd += (target - this.spd) * (1 - Math.exp(-SPIN_K * dt));
     this.rot = (this.rot + (this.spd / 60) * 360 * dt) % 360;
-    this.discSpin.style.transform = `rotate(${this.rot.toFixed(2)}deg)`;
+    const disc = `rotate(${this.rot.toFixed(2)}deg)`;
+    if (disc !== this.lastDiscTransform) {
+      this.discSpin.style.transform = disc;
+      this.lastDiscTransform = disc;
+    }
 
     this.raf = requestAnimationFrame(this.tick);
   };
@@ -944,9 +981,18 @@ export class Shop {
     });
   }
 
+  /** A cover's colour arrived. Opening a big crate sends dozens; re-render once per frame. */
   private trackColored(t: Track): void {
-    this.remountTrack(t);
-    if (t === this.currentTrack()) this.update();
+    this.colored.add(t);
+    if (this.colorFrame) return;
+    this.colorFrame = requestAnimationFrame(() => {
+      this.colorFrame = 0;
+      const batch = [...this.colored];
+      this.colored.clear();
+      const current = this.currentTrack();
+      for (const x of batch) this.remountTrack(x);
+      if (batch.includes(current)) this.update();
+    });
   }
 
   // ---------------------------------------------------------------- actions

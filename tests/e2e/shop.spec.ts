@@ -216,7 +216,9 @@ test.describe('playing records', () => {
     await installFakes(page, { failAfterPlaying: { [idOf('Slow Lanes')]: 150 } });
     await signIn(page);
     await openCrate(page, 'Late Night');
-    await play(page, 'Slow Lanes');
+    // It plays briefly, then fails: only the outcome is checked (the moment in between is too short to catch reliably).
+    await spine(page, 'Slow Lanes').click();
+    await expect.poll(() => plays(page)).toContain(idOf('Slow Lanes'));
     await expect(caption(page)).toHaveText('Tunnel Light');
     await expect(statusText(page)).toContainText('skipped "Slow Lanes": blocked outside YouTube (error 150)');
     await expect(spine(page, 'Slow Lanes')).toHaveAttribute('aria-disabled', 'true');
@@ -227,7 +229,8 @@ test.describe('playing records', () => {
     await installFakes(page, { failAfterPlaying: { [idOf('Slow Lanes')]: 5 } });
     await signIn(page);
     await openCrate(page, 'Late Night');
-    await play(page, 'Slow Lanes');
+    await spine(page, 'Slow Lanes').click();
+    await expect.poll(() => plays(page)).toContain(idOf('Slow Lanes'));
     await expect(caption(page)).toHaveText('Tunnel Light');
     await expect(statusText(page)).toContainText('YouTube player error 5');
     await expect(spine(page, 'Slow Lanes')).not.toHaveAttribute('aria-disabled', 'true');

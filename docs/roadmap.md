@@ -17,6 +17,7 @@ status: done
 - 2026-12-03 · Small player · the player is a 200×200 square (YouTube's minimum) instead of 360×202, the panel shrinks to 290 wide and the shop's minimum width is back to 1280.
 - 2026-12-03 · Finding · with many playlists: A–Z crate tabs, type to dig, song letters (mockup ideas A, D and E chosen).
 - 2026-12-03 · Finished · the shop is done for now; the open questions stay at their defaults.
+- 2026-12-03 · Lag fix · after loading, the page stayed busy ~15 s with many playlists (~120 crates, 1,300+ images). The floor now keeps only nearby crates in the page, sleeve edges use the album colour, colour updates are batched per frame.
 
 ## UI · Stage and crates
 

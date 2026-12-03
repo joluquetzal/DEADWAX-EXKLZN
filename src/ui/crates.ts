@@ -109,17 +109,22 @@ export function frontIndex(pl: Playlist): number {
   return i < 0 ? 0 : i;
 }
 
-/** delay = entrance stagger in ms, or null for no entrance (already on the floor). */
-export function crateEl(pl: Playlist, delay: number | null, onOpen: (e: MouseEvent) => void): CrateEl {
+/**
+ * left = x along the floor's track; delay = entrance stagger in ms, or null
+ * for no entrance (already on the floor, or scrolled into view).
+ */
+export function crateEl(pl: Playlist, left: number, delay: number | null, onOpen: (e: MouseEvent) => void): CrateEl {
   const k = pl.index;
   const front = pl.tracks[frontIndex(pl)];
   const cd = cardFor(k);
   const kind = CRATE[k % CRATE.length];
 
   // About 10 tightly packed sleeve edges behind the front record, some plain sleeves.
+  // Only a 3 px sliver of each shows, so they take the album colour, not the cover
+  // image (10 fewer images per crate to load and paint).
   const edges = Array.from({ length: 10 }, (_, j) => {
     const r = pl.tracks[(10 - j) % pl.tracks.length];
-    const art = j % 3 === 1 ? SLEEVES[(j + k) % SLEEVES.length] : r.art;
+    const art = j % 3 === 1 ? SLEEVES[(j + k) % SLEEVES.length] : r.c1;
     const dx = Math.round(rnd(k * 31 + j) * 6 - 3);
     const rot = (rnd(k * 13 + j + 7) * 1.2 - 0.6).toFixed(2);
     return h('span', {
@@ -172,7 +177,7 @@ export function crateEl(pl: Playlist, delay: number | null, onOpen: (e: MouseEve
       'data-cur': 'crate',
       'data-label': 'OPEN',
       'aria-label': `Open the ${pl.name} crate. Front record: ${front.title} by ${front.artist}`,
-      style: `pointer-events:auto;position:relative;flex:0 0 ${CRATE_W}px;height:310px;animation-delay:${delay ?? 0}ms`,
+      style: `pointer-events:auto;position:absolute;left:${left}px;bottom:0;width:${CRATE_W}px;height:310px;animation-delay:${delay ?? 0}ms`,
       onclick: onOpen,
     },
     ...edges,
