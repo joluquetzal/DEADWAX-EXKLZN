@@ -1,0 +1,120 @@
+:root {
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ink: #141210;
+  --cream: #fff8e6;
+  --floor: #a3412f;
+  --skirting: #3a2a20;
+  --font-marker: 'Permanent Marker', cursive;
+  --font-pen: 'Caveat', cursive;
+  --font-block: 'Archivo Black', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--floor);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+
+/* The shop: full width, 920 tall; the wall takes the album colour. */
+.shop {
+  position: relative;
+  width: 100%;
+  height: 920px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 1.1s var(--ease);
+}
+
+.floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 690px;
+  bottom: 0;
+  border-top: 6px solid var(--skirting);
+  background:
+    radial-gradient(ellipse 260px 80px at 18% 40%, rgba(226, 206, 186, 0.26), transparent 70%),
+    radial-gradient(ellipse 340px 90px at 76% 64%, rgba(226, 206, 186, 0.18), transparent 70%),
+    radial-gradient(ellipse 220px 70px at 52% 86%, rgba(60, 20, 14, 0.25), transparent 70%),
+    var(--floor);
+}
+
+/* The centered 1280-wide reference frame for the wall stage. */
+.stage {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1280px;
+  height: 690px;
+  margin-left: -640px;
+}
+
+.status {
+  position: absolute;
+  right: 32px;
+  top: 32px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: color 0.8s;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8a847a;
+}
+
+/* Scaffold readout (UI.1 only): proves the sample data loads. Replaced by the stage in UI.2. */
+.scaffold-note {
+  position: absolute;
+  left: 48px;
+  top: 120px;
+  width: 420px;
+  padding: 16px 18px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  transform: rotate(-1.5deg);
+}
+
+.scaffold-note h1 {
+  margin: 0 0 8px;
+  font: 400 32px/1.05 var(--font-marker);
+}
+
+.scaffold-note p {
+  margin: 0 0 10px;
+  font: 600 22px/1.1 var(--font-pen);
+  color: #14307a;
+}
+
+.scaffold-note ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.7;
+}

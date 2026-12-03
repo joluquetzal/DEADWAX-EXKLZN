@@ -1,0 +1,10 @@
+node_modules/
+dist/
+
+# Secrets: the real client ID lives here, never committed
+.env
+.env.local
+.env.*.local
+
+*.log
+.DS_Store
