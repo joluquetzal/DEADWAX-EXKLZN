@@ -706,6 +706,253 @@ button {
   outline-offset: 4px;
 }
 
+/* ------------------------------------------------------------------ finding: crate tabs */
+
+/* Index-card tabs on a wooden rail along the bottom of the floor (crates screen). */
+.rail {
+  position: absolute;
+  left: 32px;
+  right: 32px;
+  bottom: 6px;
+  height: 60px;
+  z-index: 6;
+}
+
+.rail[hidden],
+.dig[hidden],
+.empty-note[hidden] {
+  display: none;
+}
+
+.rail-wood {
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  bottom: 0;
+  height: 14px;
+  background: repeating-linear-gradient(90deg, #c99a5b 0 60px, #b98a4d 60px 62px);
+  border: 2px solid #6b4a24;
+  border-radius: 3px;
+  box-shadow: 0 4px 0 rgba(40, 12, 8, 0.35);
+}
+
+.rail-tabs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.tab {
+  width: 38px;
+  height: 44px;
+  padding-top: 7px;
+  text-align: center;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  transition:
+    transform 0.35s var(--ease),
+    background-color 0.25s;
+}
+
+.tab-all {
+  width: 54px;
+}
+
+.tab:hover:not(:disabled) {
+  transform: translateY(-4px);
+}
+
+.tab.on {
+  background: #ff8c3a;
+  transform: translateY(-10px);
+  box-shadow: inset 0 -3px 0 var(--ink);
+}
+
+.tab:disabled {
+  background: #d9c7a6;
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tab-letter {
+  display: block;
+  font: 400 15px/1 var(--font-block);
+}
+
+.tab-all .tab-letter {
+  font-size: 12px;
+}
+
+.tab-count {
+  display: block;
+  margin-top: 3px;
+  font: 500 9px/1 var(--font-mono);
+}
+
+/* ------------------------------------------------------------------ finding: song letters */
+
+/* Stamped on the open crate's front lip, with "by title / by artist". */
+.song-bar {
+  position: absolute;
+  inset: 0;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.by {
+  flex: 0 0 auto;
+  display: flex;
+  padding: 3px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+
+.by-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.04em;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+
+.by-btn.on {
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.stamps {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stamp {
+  min-width: 26px;
+  height: 32px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font: 400 15px/1 var(--font-block);
+  color: #3a230e;
+  text-align: center;
+  transition:
+    background-color 0.25s,
+    transform 0.3s var(--ease);
+}
+
+.stamp-all {
+  min-width: 44px;
+  font-size: 11px;
+}
+
+.stamp:hover:not(:disabled) {
+  transform: scale(1.12);
+}
+
+.stamp.on {
+  background: #ffd23f;
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.stamp:disabled {
+  color: rgba(58, 35, 14, 0.3);
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ finding: type to dig */
+
+.dig {
+  position: absolute;
+  left: 48px;
+  top: 108px;
+  width: 370px;
+  z-index: 9;
+  padding: 18px 22px 16px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  box-shadow:
+    0 4px 0 var(--ink),
+    0 18px 30px -14px rgba(20, 12, 5, 0.5);
+  transform: rotate(-1.5deg);
+  animation: rise 0.6s var(--ease) both;
+}
+
+.dig-label {
+  display: block;
+  font: 600 24px/1.1 var(--font-pen);
+  color: #14307a;
+}
+
+.dig-input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 3px solid var(--ink);
+  background: transparent;
+  font: 400 34px/1.1 var(--font-marker);
+  color: var(--ink);
+  outline: none;
+}
+
+.dig-input:focus-visible {
+  border-bottom-color: #e63b2e;
+}
+
+.dig-foot {
+  margin-top: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.dig-clear {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.empty-note {
+  position: absolute;
+  left: 50%;
+  top: 770px;
+  z-index: 7;
+  padding: 6px 16px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  transform: translateX(-50%) rotate(-2deg);
+  font: 600 26px var(--font-pen);
+  color: #14307a;
+  white-space: nowrap;
+}
+
+.tab:focus-visible,
+.stamp:focus-visible,
+.by-btn:focus-visible,
+.dig-clear:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 3px;
+}
+
 /* ------------------------------------------------------------------ cursor */
 
 .cur {

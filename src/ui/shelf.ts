@@ -104,17 +104,23 @@ export function shelfBackEl(): HTMLElement {
   });
 }
 
-/** The 80 px wooden front lip with stickers and the "dig gently please" note. */
-export function shelfLipEl(): HTMLElement {
-  return h(
-    'div',
-    {
-      class: 'rise-fast',
-      style:
-        'position:absolute;left:0;right:0;bottom:0;height:80px;z-index:7;box-sizing:border-box;overflow:hidden;' +
-        'background:repeating-linear-gradient(180deg,#c99a5b 0 37px,#8f6a38 37px 40px);border-top:3px solid #6b4a24;' +
-        'box-shadow:0 -6px 12px rgba(40,12,8,0.35)',
-    },
+/**
+ * The 80 px wooden front lip. With `controls` (the song letters) they are
+ * stamped on it; without, it keeps its stickers and "dig gently please" note.
+ */
+export function shelfLipEl(controls?: HTMLElement): HTMLElement {
+  const lip = h('div', {
+    class: 'rise-fast',
+    style:
+      'position:absolute;left:0;right:0;bottom:0;height:80px;z-index:7;box-sizing:border-box;overflow:hidden;' +
+      'background:repeating-linear-gradient(180deg,#c99a5b 0 37px,#8f6a38 37px 40px);border-top:3px solid #6b4a24;' +
+      'box-shadow:0 -6px 12px rgba(40,12,8,0.35)',
+  });
+  if (controls) {
+    lip.append(controls);
+    return lip;
+  }
+  lip.append(
     h('span', { 'aria-hidden': 'true', style: 'position:absolute;inset:0;display:block' }, ...LIP_STICKERS.map((s) => stickerEl(s).root)),
     h(
       'span',
@@ -126,4 +132,5 @@ export function shelfLipEl(): HTMLElement {
       'dig gently please',
     ),
   );
+  return lip;
 }

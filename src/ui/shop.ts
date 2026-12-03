@@ -8,6 +8,7 @@ import { loadJson, saveJson } from '../lib/store';
 import { SilentDeck, YouTubeDeck, type Deck, type DeckEvents } from '../player/deck';
 import { CRATE_GAP, CRATE_W, cardFor, crateEl, frontIndex } from './crates';
 import { h, svg } from './dom';
+import { LETTERS, letterCounts, letterOf, matches } from './filters';
 import { DIVIDER_MARGIN, DIVIDER_W, SPINE_GAP, dividerEl, shelfBackEl, shelfLipEl, spineEl } from './shelf';
 import { stickerEl, type StickerEl } from './stickers';
 import { WALL_STICKERS, themeColors } from './wall';
@@ -29,6 +30,8 @@ const RECORD_OUT_PX = 180;
 const ARM_REST = -4;
 const ARM_PLAY = 24.8;
 const TRACK_LEFT = 48;
+/** Crates stand this far up from the bottom, behind the letter tabs' rail. */
+const CRATES_BOTTOM = 62;
 /** Spines further than this outside the viewport are taken out of the DOM. */
 const SHELF_MARGIN = 320;
 
@@ -213,7 +216,29 @@ export class Shop {
   private cur!: HTMLElement;
   private curText!: HTMLElement;
 
+  // Finding: crate tabs, song letters, type to dig.
+  /** Crate tab picked (null = ALL). */
+  private crateLetter: string | null = null;
+  /** Song letter picked inside the open crate (null = ALL). */
+  private songLetter: string | null = null;
+  private songBy: 'title' | 'artist' = 'title';
+  /** What has been typed to dig ('' = not digging). */
+  private dig = '';
+  private crateCounts = new Map<string, number>();
+  private rail!: HTMLElement;
+  private railTabs = new Map<string, { btn: HTMLButtonElement; count: HTMLElement }>();
+  private songBar!: HTMLElement;
+  private songTabs = new Map<string, HTMLButtonElement>();
+  private byTitleBtn!: HTMLButtonElement;
+  private byArtistBtn!: HTMLButtonElement;
+  private digNote!: HTMLElement;
+  private digInput!: HTMLInputElement;
+  private digCount!: HTMLElement;
+  private emptyNote!: HTMLElement;
+
   // Floor.
+  /** Next floor rebuild animates every item in (not only new crates). */
+  private floorEnter = false;
   private builtView: string | null = null;
   private builtWidth = 0;
   /** Set by setPlaylists: rebuild the floor, animating only crates not shown before. */
@@ -242,6 +267,7 @@ export class Shop {
       fy: 360,
     };
     this.root = h('div', { class: 'shop' });
+    this.crateCounts = letterCounts(lists.map((l) => l.name));
     this.build();
   }
 
@@ -275,6 +301,8 @@ export class Shop {
     const switching = source !== this.source;
     this.lists = lists;
     this.source = source;
+    this.crateCounts = letterCounts(lists.map((l) => l.name));
+    if (this.crateLetter && !this.crateCounts.has(this.crateLetter)) this.crateLetter = null;
     if (source === 'youtube' && !this.deck.real) this.deck = new YouTubeDeck(this.playerSlot, this.deckEvents);
     if (switching) this.cratesShown.clear();
 
@@ -435,11 +463,63 @@ export class Shop {
     // Floor contents (crates or open crate) are rebuilt when the view changes.
     this.bottom = h('div', { style: 'display:contents' });
 
+    // Crate tabs: ALL, A–Z, # on a wooden rail along the bottom of the floor.
+    const tabs = h('div', { class: 'rail-tabs' });
+    for (const L of ['ALL', ...LETTERS]) {
+      const count = h('span', { class: 'tab-count' });
+      const btn = h(
+        'button',
+        { class: L === 'ALL' ? 'tab tab-all' : 'tab', 'data-cur': 'sp', onclick: () => this.pickCrateLetter(L === 'ALL' ? null : L) },
+        h('span', { class: 'tab-letter' }, L),
+        count,
+      );
+      this.railTabs.set(L, { btn, count });
+      tabs.append(btn);
+    }
+    this.rail = h('nav', { class: 'rail', 'aria-label': 'Crates by letter' }, h('span', { 'aria-hidden': 'true', class: 'rail-wood' }), tabs);
+
+    // Song letters, stamped on the open crate's front lip, with "by title / by artist".
+    this.byTitleBtn = h('button', { class: 'by-btn', 'data-cur': 'sp', onclick: () => this.setSongBy('title') }, 'by title');
+    this.byArtistBtn = h('button', { class: 'by-btn', 'data-cur': 'sp', onclick: () => this.setSongBy('artist') }, 'by artist');
+    const stamps = h('nav', { class: 'stamps', 'aria-label': 'Songs by letter' });
+    for (const L of ['ALL', ...LETTERS]) {
+      const btn = h('button', { class: L === 'ALL' ? 'stamp stamp-all' : 'stamp', 'data-cur': 'sp', onclick: () => this.pickSongLetter(L === 'ALL' ? null : L) }, L);
+      this.songTabs.set(L, btn);
+      stamps.append(btn);
+    }
+    this.songBar = h('div', { class: 'song-bar' }, h('div', { class: 'by', role: 'group', 'aria-label': 'Letters by' }, this.byTitleBtn, this.byArtistBtn), stamps);
+
+    // "Type to dig": a taped note that appears when you start typing.
+    this.digInput = h('input', {
+      id: 'dig',
+      class: 'dig-input',
+      type: 'text',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      'aria-describedby': 'dig-count',
+      oninput: () => this.setDig(this.digInput.value),
+      onkeydown: (e: KeyboardEvent) => this.onDigKey(e),
+      onblur: () => this.update(), // an empty note goes away when you click elsewhere
+    });
+    this.digCount = h('span', { id: 'dig-count', class: 'dig-count' });
+    this.digNote = h(
+      'div',
+      { class: 'dig', role: 'search' },
+      h('span', { 'aria-hidden': 'true', class: 'tape-piece tape-l' }),
+      h('span', { 'aria-hidden': 'true', class: 'tape-piece tape-r' }),
+      h('label', { class: 'dig-label', for: 'dig' }, 'digging for…'),
+      this.digInput,
+      h('div', { class: 'dig-foot' }, this.digCount, h('button', { class: 'dig-clear', 'data-cur': 'sp', onclick: () => this.clearDig() }, 'Esc · clear')),
+    );
+    this.digNote.hidden = true;
+    this.emptyNote = h('div', { class: 'empty-note', role: 'status' });
+    this.emptyNote.hidden = true;
+
     // Custom cursor.
     this.curText = h('span', { class: 'ct' });
     this.cur = h('div', { 'aria-hidden': 'true', class: 'cur' }, h('span', { class: 'ring' }), h('span', { class: 'dot' }), this.curText);
 
-    root.append(wallLayer, floor, nav, this.status, this.card, stage, this.caption, this.panel, this.bottom, this.cur);
+    root.append(wallLayer, floor, nav, this.status, this.card, this.digNote, stage, this.caption, this.panel, this.bottom, this.rail, this.emptyNote, this.cur);
 
     root.addEventListener('pointermove', (e) => this.onMove(e));
     root.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -456,37 +536,52 @@ export class Shop {
   }
 
   /** animateAll: every crate rises (entering the screen); else only crates not shown before. */
+  /** The crates on the floor: the typed dig wins over the picked tab. */
+  private visibleCrates(): Playlist[] {
+    if (this.dig.trim()) return this.lists.filter((l) => matches(this.dig, l.name));
+    if (this.crateLetter) return this.lists.filter((l) => letterOf(l.name) === this.crateLetter);
+    return this.lists;
+  }
+
+  /** The songs in the open crate: the typed dig wins over the picked letter. */
+  private visibleTracks(pl: Playlist): Track[] {
+    if (this.dig.trim()) return pl.tracks.filter((t) => matches(this.dig, t.title, t.artist));
+    if (this.songLetter) return pl.tracks.filter((t) => letterOf(this.songBy === 'title' ? t.title : t.artist) === this.songLetter);
+    return pl.tracks;
+  }
+
   private buildCrates(animateAll: boolean): void {
     const width = this.root.offsetWidth;
-    this.total = this.lists.length * (CRATE_W + CRATE_GAP);
+    const lists = this.visibleCrates();
+    this.total = lists.length * (CRATE_W + CRATE_GAP);
     this.loop = this.total > width - TRACK_LEFT * 2;
     const copies = this.loop ? Math.ceil(width / this.total) + 2 : 1;
-    const track = this.trackEl(30, CRATE_GAP);
+    const track = this.trackEl(CRATES_BOTTOM, CRATE_GAP);
     this.crateFaces = [];
     let fresh = 0;
     const freshDelay = new Map<string, number>();
-    for (const pl of this.lists) {
+    for (const pl of lists) {
       if (animateAll || !this.cratesShown.has(pl.id)) freshDelay.set(pl.id, Math.min(900, fresh++ * 70));
     }
     for (let c = 0; c < copies; c++) {
-      for (const pl of this.lists) {
+      for (const pl of lists) {
         const el = crateEl(pl, freshDelay.get(pl.id) ?? null, (e) => this.openCrate(pl, e));
         this.crateFaces.push({ id: pl.id, face: el.face });
         track.append(el.root);
       }
     }
-    this.cratesShown = new Set(this.lists.map((l) => l.id));
+    this.cratesShown = new Set(lists.map((l) => l.id));
     this.track = track;
     this.shelf = null;
     this.mounted.clear();
     this.bottom.replaceChildren(track);
   }
 
-  private buildShelf(open: Playlist): void {
+  private buildShelf(open: Playlist, entering: boolean): void {
     const width = this.root.offsetWidth;
     const items: ShelfItem[] = [{ x: 0, w: DIVIDER_W + DIVIDER_MARGIN * 2, track: null }];
     let x = DIVIDER_W + DIVIDER_MARGIN * 2 + SPINE_GAP;
-    for (const t of open.tracks) {
+    for (const t of this.visibleTracks(open)) {
       items.push({ x, w: t.spineW, track: t });
       x += t.spineW + SPINE_GAP;
     }
@@ -498,8 +593,8 @@ export class Shop {
     this.crateFaces = [];
     this.mounted.clear();
     this.track = track;
-    this.bottom.replaceChildren(shelfBackEl(), track, shelfLipEl());
-    this.syncShelf(true);
+    this.bottom.replaceChildren(shelfBackEl(), track, shelfLipEl(this.songBar));
+    this.syncShelf(entering);
   }
 
   private trackEl(bottom: number, gap: number): HTMLElement {
@@ -691,17 +786,64 @@ export class Shop {
     // Floor.
     const view = open ? open.id : '';
     if (view !== this.builtView || this.floorStale) {
-      const entering = view !== this.builtView;
+      const entering = view !== this.builtView || this.floorEnter;
       this.builtView = view;
       this.builtWidth = this.root.offsetWidth;
       this.floorStale = false;
-      if (open) this.buildShelf(open);
+      this.floorEnter = false;
+      if (open) this.buildShelf(open, entering);
       else this.buildCrates(entering);
     }
+    this.updateFinding(open);
     for (const c of this.crateFaces) c.face.style.transform = `translateY(${s.crPull === c.id ? -80 : 0}px)`;
     for (const m of this.mounted.values()) this.applySpine(m);
 
     this.updateCursor();
+  }
+
+  /** Crate tabs, song letters, the dig note and the "nothing here" note. */
+  private updateFinding(open: Playlist | null): void {
+    const digging = this.dig.trim() !== '';
+
+    this.rail.hidden = !!open;
+    if (!open) {
+      for (const [L, tab] of this.railTabs) {
+        const n = L === 'ALL' ? this.lists.length : (this.crateCounts.get(L) ?? 0);
+        const on = !digging && (L === 'ALL' ? this.crateLetter === null : this.crateLetter === L);
+        tab.btn.classList.toggle('on', on);
+        tab.btn.disabled = n === 0;
+        tab.btn.setAttribute('aria-pressed', String(on));
+        tab.btn.setAttribute('aria-label', L === 'ALL' ? `All crates, ${n}` : n ? `Crates starting with ${L}, ${n}` : `No crates starting with ${L}`);
+        tab.count.textContent = n ? String(n) : '';
+      }
+    } else {
+      const key = (t: Track) => letterOf(this.songBy === 'title' ? t.title : t.artist);
+      const have = new Set(open.tracks.map(key));
+      for (const [L, btn] of this.songTabs) {
+        const on = !digging && (L === 'ALL' ? this.songLetter === null : this.songLetter === L);
+        btn.classList.toggle('on', on);
+        btn.disabled = L !== 'ALL' && !have.has(L);
+        btn.setAttribute('aria-pressed', String(on));
+        btn.setAttribute('aria-label', L === 'ALL' ? 'All songs' : `Songs ${this.songBy === 'title' ? 'titled' : 'by artists'} starting with ${L}`);
+      }
+      this.byTitleBtn.classList.toggle('on', this.songBy === 'title');
+      this.byArtistBtn.classList.toggle('on', this.songBy === 'artist');
+      this.byTitleBtn.setAttribute('aria-pressed', String(this.songBy === 'title'));
+      this.byArtistBtn.setAttribute('aria-pressed', String(this.songBy === 'artist'));
+    }
+
+    // Type to dig.
+    const shown = open ? this.visibleTracks(open).length : this.visibleCrates().length;
+    const total = open ? open.tracks.length : this.lists.length;
+    const what = open ? 'songs' : 'crates';
+    this.digNote.hidden = !digging && document.activeElement !== this.digInput;
+    if (this.digInput.value !== this.dig) this.digInput.value = this.dig;
+    this.digCount.textContent = digging ? `${shown} of ${total} ${what}${shown ? ' · Enter picks the first' : ''}` : `${total} ${what}`;
+
+    // Nothing left on the floor.
+    const filter = digging ? `"${this.dig.trim()}"` : open ? (this.songLetter ? `${this.songLetter}` : '') : (this.crateLetter ?? '');
+    this.emptyNote.hidden = shown > 0 || !filter;
+    this.emptyNote.textContent = digging ? `nothing in the bins for ${filter}` : `no ${what} under ${filter}`;
   }
 
   private updateCursor(): void {
@@ -911,6 +1053,9 @@ export class Shop {
       this.tgt = 0;
       const s = this.s;
       const front = frontIndex(pl);
+      // A new crate starts unfiltered (the crate search doesn't apply to songs).
+      this.dig = '';
+      this.songLetter = null;
       this.setState({ pl: pl.id, lastPl: pl.id, crPull: null });
       // Sample the covers in the background so the spines take their colours.
       for (const t of pl.tracks) colorize(t, (c) => this.trackColored(c));
@@ -952,6 +1097,7 @@ export class Shop {
     if (!this.s.pl) return;
     this.off = 0;
     this.tgt = 0;
+    this.dig = '';
     this.setState({ pl: null });
   }
 
@@ -959,7 +1105,89 @@ export class Shop {
     if (this.s.pl || !this.s.lastPl) return;
     this.off = 0;
     this.tgt = 0;
+    this.dig = '';
     this.setState({ pl: this.s.lastPl });
+  }
+
+  // ---------------------------------------------------------------- finding
+
+  /** Rebuild the floor for a new filter, scrolled back to the start. */
+  private refilter(animateAll: boolean): void {
+    this.off = 0;
+    this.tgt = 0;
+    this.floorStale = true;
+    this.floorEnter = animateAll;
+    this.update();
+  }
+
+  private pickCrateLetter(L: string | null): void {
+    this.dig = '';
+    this.crateLetter = L;
+    this.refilter(true);
+  }
+
+  private pickSongLetter(L: string | null): void {
+    this.dig = '';
+    this.songLetter = L;
+    this.refilter(true);
+  }
+
+  private setSongBy(by: 'title' | 'artist'): void {
+    if (by === this.songBy) return;
+    this.songBy = by;
+    this.songLetter = null; // a letter means something else now
+    this.refilter(true);
+  }
+
+  /** Typing digs: the tabs go back to ALL; crates that stay keep their place. */
+  private setDig(q: string): void {
+    if (q === this.dig) return;
+    this.dig = q;
+    this.crateLetter = null;
+    this.songLetter = null;
+    this.refilter(false);
+  }
+
+  private clearDig(): void {
+    this.dig = '';
+    this.digInput.blur();
+    this.refilter(false);
+  }
+
+  /** Start digging with the first typed character, from anywhere in the shop. */
+  private startDig(ch: string): void {
+    this.digNote.hidden = false;
+    this.digInput.focus();
+    this.setDig(this.dig + ch);
+  }
+
+  private onDigKey(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.clearDig();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      this.digPickFirst();
+    }
+  }
+
+  /** Enter: open the first matching crate, or play the first matching song. */
+  private digPickFirst(): void {
+    const open = this.s.pl ? this.list(this.s.pl) : undefined;
+    const fly = { x: 0, y: 360 };
+    if (open) {
+      const t = this.visibleTracks(open).find((x) => x.playable);
+      if (!t) return;
+      this.digInput.blur();
+      if (this.defer(() => this.pick(open, t.index, fly))) return;
+      this.pick(open, t.index, fly);
+    } else {
+      const pl = this.visibleCrates()[0];
+      if (!pl) return;
+      this.digInput.blur();
+      if (this.defer(() => this.open(pl, fly))) return;
+      this.open(pl, fly);
+    }
   }
 
   // ---------------------------------------------------------------- input
@@ -1040,7 +1268,20 @@ export class Shop {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // Typing in the dig note (or any field) is handled there.
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    // A letter, digit or symbol starts digging (Space stays play / pause).
+    if (e.key.length === 1 && e.key !== ' ' && this.card.hidden) {
+      e.preventDefault();
+      this.startDig(e.key);
+      return;
+    }
+    if (e.repeat) return;
+    if (e.key === 'Escape' && this.dig) {
+      this.clearDig();
+      return;
+    }
     switch (e.key) {
       case 'ArrowLeft':
         e.preventDefault();

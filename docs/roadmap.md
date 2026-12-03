@@ -15,6 +15,7 @@ status: active
 
 - 2026-12-03 · Player at real size · the panel scales back up when the shop is scaled down, so the YouTube player never shows smaller than 360×202.
 - 2026-12-03 · Small player · the player is a 200×200 square (YouTube's minimum) instead of 360×202, the panel shrinks to 290 wide and the shop's minimum width is back to 1280.
+- 2026-12-03 · Finding · with many playlists: A–Z crate tabs, type to dig, song letters (mockup ideas A, D and E chosen).
 
 ## UI · Stage and crates
 
@@ -65,6 +66,12 @@ status: active
 - [x] DOC.1 `.gitignore` (with `.env`) and `.env.example`
 - [x] DOC.2 README: Google Cloud setup steps, `.env`, how to run
 - [x] DOC.3 Google Cloud project, consent screen, OAuth client
+
+## FD · Finding crates and songs
+
+- [x] FD.1 Crate tabs: ALL / A–Z / # on a wooden rail, counts, empty letters disabled
+- [x] FD.2 Type to dig: typing anywhere filters crates or songs, Enter picks the first, Esc clears
+- [x] FD.3 Song letters on the open crate's lip, by title or by artist
 
 ## Open questions
 

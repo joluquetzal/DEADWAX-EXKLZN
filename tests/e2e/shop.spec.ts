@@ -45,6 +45,11 @@ async function play(page: Page, title: string): Promise<void> {
   await expect.poll(() => plays(page)).toContain(idOf(title));
 }
 
+/** Keys go to the shop, not to a focused button or field. */
+async function unfocus(page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
 function wallRgb(hex: string): string {
   const base = [0xec, 0xe6, 0xda];
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -315,6 +320,91 @@ test.describe('playing records', () => {
     await expect(caption(page)).toHaveText('First of Two');
     await page.waitForTimeout(3000);
     expect(await page.evaluate(() => (window as unknown as { __flips: number }).__flips)).toBe(1);
+  });
+});
+
+// ------------------------------------------------------------------ finding
+
+test.describe('finding crates and songs', () => {
+  test('crate tabs show only that letter; empty letters are disabled; ALL brings everything back', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    const tabL = page.getByRole('button', { name: 'Crates starting with L, 2' });
+    await expect(tabL).toBeVisible();
+    await expect(page.getByRole('button', { name: 'No crates starting with Q' })).toBeDisabled();
+    await tabL.click();
+    await expect(tabL).toHaveAttribute('aria-pressed', 'true');
+    await expect(crate(page, 'Late Night')).toBeVisible();
+    await expect(crate(page, 'Long Haul')).toBeVisible();
+    await expect(crate(page, 'Duo')).toHaveCount(0);
+    await page.getByRole('button', { name: /^All crates/ }).click();
+    await expect(crate(page, 'Duo')).toBeVisible();
+  });
+
+  test('typing anywhere digs through crates; Enter opens the first match; Esc clears', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await unfocus(page);
+    await page.keyboard.type('long');
+    await expect(page.locator('.dig')).toBeVisible();
+    await expect(page.locator('#dig')).toHaveValue('long');
+    await expect(crate(page, 'Long Haul')).toBeVisible();
+    await expect(crate(page, 'Late Night')).toHaveCount(0);
+    await expect(page.locator('.dig-count')).toContainText('1 of 3 crates');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dig')).toBeHidden();
+    await expect(crate(page, 'Late Night')).toBeVisible();
+    await page.keyboard.type('du');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.seg-open')).toHaveText('Duo');
+  });
+
+  test('a dig with no match says so', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await unfocus(page);
+    await page.keyboard.type('zzz');
+    await expect(page.locator('.empty-note')).toHaveText('nothing in the bins for "zzz"');
+  });
+
+  test('song letters by title and by artist, on the crate lip', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await page.getByRole('button', { name: 'Songs titled starting with S' }).click();
+    await expect(spine(page, 'Slow Lanes')).toBeVisible();
+    await expect(spine(page, 'Tunnel Light')).toHaveCount(0);
+    await page.getByRole('button', { name: 'by artist', exact: true }).click();
+    await expect(spine(page, 'Tunnel Light')).toBeVisible(); // the letter resets
+    await page.getByRole('button', { name: 'Songs by artists starting with L' }).click(); // "Label - Topic"
+    await expect(spine(page, 'Blocked Song')).toBeVisible();
+    await expect(spine(page, 'Slow Lanes')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Songs by artists starting with Z' })).toBeDisabled();
+  });
+
+  test('digging inside a crate finds songs by title or artist; Enter plays the first', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await expect(caption(page)).toHaveText('Neon Static');
+    await unfocus(page);
+    await page.keyboard.type('tun');
+    await expect(spine(page, 'Tunnel Light')).toBeVisible();
+    await expect(spine(page, 'Rearview')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(statusText(page)).toContainText('On the platter');
+  });
+
+  test('Space still plays and pauses when nothing is being typed', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Duo');
+    await play(page, 'Second of Two');
+    await unfocus(page);
+    await page.keyboard.press('Space');
+    await expect(statusText(page)).toContainText('Needle up');
+    await expect(page.locator('.dig')).toBeHidden();
   });
 });
 
