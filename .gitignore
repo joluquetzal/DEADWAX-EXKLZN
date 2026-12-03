@@ -8,3 +8,6 @@ dist/
 
 *.log
 .DS_Store
+
+# Reference photos of real shops: kept locally, not published
+crate-digger-handoff/crate-digger/references/
