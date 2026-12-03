@@ -1,8 +1,12 @@
 // The shop: the wall stage (cover, record, tonearm, caption, player) on top,
-// crates or an open crate on the floor below. Port of prototype "G".
-import type { Playlist } from '../data/types';
+// crates or an open crate on the floor below. Port of prototype "G", driving
+// a Deck (the YouTube player, or nothing for the sample data).
+import type { Playlist, Track } from '../data/types';
 import { CREAM, INK, mix, onColor, wallField } from '../lib/color';
-import { CRATE_GAP, CRATE_W, cardFor, crateEl } from './crates';
+import { colorize } from '../lib/extract';
+import { loadJson, saveJson } from '../lib/store';
+import { SilentDeck, YouTubeDeck, type Deck, type DeckEvents } from '../player/deck';
+import { CRATE_GAP, CRATE_W, cardFor, crateEl, frontIndex } from './crates';
 import { h, svg } from './dom';
 import { DIVIDER_MARGIN, DIVIDER_W, SPINE_GAP, dividerEl, shelfBackEl, shelfLipEl, spineEl } from './shelf';
 import { stickerEl, type StickerEl } from './stickers';
@@ -24,6 +28,9 @@ const SPIN_K = 2.4;
 const RECORD_OUT_PX = 180;
 const ARM_REST = -4;
 const ARM_PLAY = 24.8;
+const TRACK_LEFT = 48;
+/** Spines further than this outside the viewport are taken out of the DOM. */
+const SHELF_MARGIN = 320;
 
 // Pick sequence timings (ms).
 const T_PULL = 480; // the picked spine rises before the cover flies
@@ -31,6 +38,9 @@ const T_NO_PULL = 120;
 const T_RECORD_OUT = 950;
 const T_NEEDLE = 520;
 const T_CRATE_OPEN = 380;
+
+const LAST_KEY = 'crate-digger.last.v1';
+const UNPLAYABLE_KEY = 'crate-digger.unplayable.v1';
 
 const ICON_PLAY =
   '<svg width="22" height="22" viewBox="0 0 24 24" fill="#141210" stroke="#141210" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
@@ -42,6 +52,21 @@ const ICON_NEXT =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#141210" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5v14M6 5l9 7-9 7z"/></svg>';
 const ICON_SCREEN =
   '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>';
+
+export type Source = 'sample' | 'youtube';
+
+export interface Action {
+  label: string;
+  run: () => void;
+}
+
+/** The note card taped to the wall (signed out, errors). */
+export interface Card {
+  title: string;
+  note: string;
+  error?: string;
+  action?: Action;
+}
 
 interface State {
   /** Open crate, or null on the crates screen. */
@@ -76,9 +101,32 @@ interface CoverSide {
   label: HTMLElement;
 }
 
+/** One item along the open crate (one copy of the loop). track null = the divider card. */
+interface ShelfItem {
+  x: number;
+  w: number;
+  track: Track | null;
+}
+
+interface Mounted {
+  el: HTMLElement;
+  inner: HTMLElement | null;
+  track: Track | null;
+  x: number;
+}
+
+export function loadUnplayable(): Set<string> {
+  return new Set(loadJson<string[]>(UNPLAYABLE_KEY, []));
+}
+
 export class Shop {
   readonly root: HTMLDivElement;
-  private readonly lists: Playlist[];
+  private lists: Playlist[];
+  private source: Source = 'sample';
+  private sourceNote = 'sample playlists';
+  private action: Action | null = null;
+  private deck: Deck = new SilentDeck();
+  private readonly unplayable: Set<string>;
   private s: State;
 
   // Motion state (outside State: changes every frame).
@@ -112,6 +160,8 @@ export class Shop {
   private status!: HTMLElement;
   private statusDot!: HTMLElement;
   private statusText!: Text;
+  private statusBtn!: HTMLButtonElement;
+  private card!: HTMLElement;
   private disc!: HTMLButtonElement;
   private discSpin!: HTMLElement;
   private discCenter!: HTMLElement;
@@ -131,20 +181,28 @@ export class Shop {
   private capSide!: HTMLElement;
   private capCrate!: Text;
   private panel!: HTMLElement;
+  private playerSlot!: HTMLElement;
   private playBtn!: HTMLButtonElement;
   private bottom!: HTMLElement;
   private track: HTMLElement | null = null;
   private cur!: HTMLElement;
   private curText!: HTMLElement;
 
+  // Floor.
   private builtView: string | null = null;
   private builtWidth = 0;
+  /** Set by setPlaylists: rebuild the floor, animating only crates not shown before. */
+  private floorStale = false;
+  private cratesShown = new Set<string>();
   private crateFaces: { id: string; face: HTMLElement }[] = [];
-  private spines: { index: number; inner: HTMLElement }[] = [];
+  private shelf: { pl: Playlist; items: ShelfItem[]; copies: number } | null = null;
+  private mounted = new Map<string, Mounted>();
+  private lastShift = Number.NaN;
 
   constructor(lists: Playlist[]) {
     if (lists.length === 0) throw new Error('no playlists');
     this.lists = lists;
+    this.unplayable = loadUnplayable();
     this.s = {
       pl: null,
       lastPl: null,
@@ -176,6 +234,78 @@ export class Shop {
     }
   }
 
+  // ---------------------------------------------------------------- data
+
+  get sourceKind(): Source {
+    return this.source;
+  }
+
+  /**
+   * Replace the crates. The record on the wall stays if it is still in a
+   * crate; otherwise the last remembered record (or the first crate's front
+   * record) goes up, paused. Crates not on the floor before slide in.
+   */
+  setPlaylists(lists: Playlist[], source: Source): void {
+    if (lists.length === 0) return;
+    const switching = source !== this.source;
+    this.lists = lists;
+    this.source = source;
+    if (source === 'youtube' && !this.deck.real) this.deck = new YouTubeDeck(this.playerSlot, this.deckEvents);
+    if (switching) this.cratesShown.clear();
+
+    const s = this.s;
+    if (s.pl && !this.list(s.pl)) s.pl = null;
+    if (s.lastPl && !this.list(s.lastPl)) s.lastPl = null;
+
+    // Keep the record on the wall if it is still there (its index may have moved).
+    const onWall = switching ? null : this.currentTrack();
+    const nowList = this.list(s.nowPl);
+    const kept = onWall && nowList ? nowList.tracks.find((t) => t.videoId === onWall.videoId && t.index === s.rec) ?? nowList.tracks.find((t) => t.videoId === onWall.videoId) : undefined;
+
+    if (kept && nowList) {
+      s.rec = kept.index;
+      this.floorStale = true;
+      this.update();
+    } else {
+      const back = this.recall() ?? { pl: lists[0].id, rec: frontIndex(lists[0]) };
+      if (this.busy) this.cancelPick();
+      if (s.playing) this.setPlaying(false);
+      Object.assign(s, { nowPl: back.pl, rec: back.rec, lastPl: s.lastPl ?? back.pl, flip: s.flip + 1, fx: 0, fy: 360, discIn: false, pulling: null });
+      this.floorStale = true;
+      this.update();
+      const t = this.currentTrack();
+      this.deck.cue(t);
+      colorize(t, (c) => this.trackColored(c), true);
+      this.remember();
+    }
+  }
+
+  /** The status line: "Needle up · <note>" and an optional action button. */
+  setNote(note: string, action: Action | null): void {
+    this.sourceNote = note;
+    this.action = action;
+    this.update();
+  }
+
+  /** Show (or hide with null) the note card on the wall. */
+  showCard(card: Card | null): void {
+    if (!card) {
+      this.card.hidden = true;
+      this.card.replaceChildren();
+      return;
+    }
+    const parts: Node[] = [
+      h('span', { 'aria-hidden': 'true', class: 'tape-piece tape-l' }),
+      h('span', { 'aria-hidden': 'true', class: 'tape-piece tape-r' }),
+      h('h2', { class: 'card-title' }, card.title),
+      h('p', { class: 'card-note' }, card.note),
+    ];
+    if (card.error) parts.push(h('p', { class: 'card-error', role: 'alert' }, card.error));
+    if (card.action) parts.push(h('button', { class: 'card-btn', 'data-cur': 'sp', onclick: card.action.run }, card.action.label));
+    this.card.replaceChildren(...parts);
+    this.card.hidden = false;
+  }
+
   // ---------------------------------------------------------------- build
 
   private build(): void {
@@ -197,10 +327,15 @@ export class Shop {
     this.seg2 = h('button', { class: 'seg seg-open', 'data-cur': 'sp', onclick: () => this.goOpen() });
     const nav = h('nav', { class: 'nav', 'aria-label': 'Shop' }, h('div', { class: 'pill' }, this.segInd, this.seg1, this.seg2));
 
-    // Status line.
+    // Status line + its action (refresh / open the shop).
     this.statusDot = h('span', { class: 'status-dot' });
     this.statusText = document.createTextNode('');
-    this.status = h('div', { class: 'status', role: 'status' }, this.statusDot, this.statusText);
+    this.statusBtn = h('button', { class: 'status-btn', 'data-cur': 'sp', onclick: () => this.action?.run() });
+    this.status = h('div', { class: 'status' }, this.statusDot, h('span', { role: 'status' }, this.statusText), this.statusBtn);
+
+    // Note card on the wall.
+    this.card = h('div', { class: 'card' });
+    this.card.hidden = true;
 
     // Record (behind the cover, slides out to the right).
     this.discSide = h('span', { class: 'disc-side' });
@@ -264,12 +399,13 @@ export class Shop {
     const prev = h('button', { class: 'stb stb-small', 'data-cur': 'sp', 'aria-label': 'Previous record', onclick: () => this.step(-1) }, svg(ICON_PREV));
     this.playBtn = h('button', { class: 'stb stb-play', 'data-cur': 'sp', onclick: () => this.toggle() });
     const next = h('button', { class: 'stb stb-small', 'data-cur': 'sp', 'aria-label': 'Next record', onclick: () => this.step(1) }, svg(ICON_NEXT));
-    this.panel = h(
+    this.playerSlot = h(
       'div',
-      { class: 'panel' },
-      h('div', { class: 'panel-controls' }, prev, this.playBtn, next),
-      h('div', { id: 'player-slot', class: 'player-slot' }, svg(ICON_SCREEN), h('span', {}, 'YouTube player (stays visible)')),
+      { class: 'player-slot', 'data-cur': 'native' },
+      svg(ICON_SCREEN),
+      h('span', {}, 'The YouTube player appears here once your crates are in.'),
     );
+    this.panel = h('div', { class: 'panel' }, h('div', { class: 'panel-controls' }, prev, this.playBtn, next), this.playerSlot);
 
     // Floor contents (crates or open crate) are rebuilt when the view changes.
     this.bottom = h('div', { style: 'display:contents' });
@@ -278,7 +414,7 @@ export class Shop {
     this.curText = h('span', { class: 'ct' });
     this.cur = h('div', { 'aria-hidden': 'true', class: 'cur' }, h('span', { class: 'ring' }), h('span', { class: 'dot' }), this.curText);
 
-    root.append(wallLayer, floor, nav, this.status, stage, this.caption, this.panel, this.bottom, this.cur);
+    root.append(wallLayer, floor, nav, this.status, this.card, stage, this.caption, this.panel, this.bottom, this.cur);
 
     root.addEventListener('pointermove', (e) => this.onMove(e));
     root.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -294,57 +430,145 @@ export class Shop {
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
-  private buildCrates(): void {
+  /** animateAll: every crate rises (entering the screen); else only crates not shown before. */
+  private buildCrates(animateAll: boolean): void {
     const width = this.root.offsetWidth;
     this.total = this.lists.length * (CRATE_W + CRATE_GAP);
-    this.loop = true;
-    const copies = Math.ceil(width / this.total) + 2;
+    this.loop = this.total > width - TRACK_LEFT * 2;
+    const copies = this.loop ? Math.ceil(width / this.total) + 2 : 1;
     const track = this.trackEl(30, CRATE_GAP);
     this.crateFaces = [];
+    let fresh = 0;
+    const freshDelay = new Map<string, number>();
+    for (const pl of this.lists) {
+      if (animateAll || !this.cratesShown.has(pl.id)) freshDelay.set(pl.id, Math.min(900, fresh++ * 70));
+    }
     for (let c = 0; c < copies; c++) {
-      this.lists.forEach((pl, j) => {
-        const el = crateEl(pl, Math.min(900, j * 70), (e) => this.openCrate(pl, e));
+      for (const pl of this.lists) {
+        const el = crateEl(pl, freshDelay.get(pl.id) ?? null, (e) => this.openCrate(pl, e));
         this.crateFaces.push({ id: pl.id, face: el.face });
         track.append(el.root);
-      });
+      }
     }
+    this.cratesShown = new Set(this.lists.map((l) => l.id));
     this.track = track;
-    this.spines = [];
+    this.shelf = null;
+    this.mounted.clear();
     this.bottom.replaceChildren(track);
   }
 
   private buildShelf(open: Playlist): void {
     const width = this.root.offsetWidth;
-    this.total = DIVIDER_W + DIVIDER_MARGIN * 2 + SPINE_GAP + open.tracks.reduce((a, t) => a + t.spineW + SPINE_GAP, 0);
-    this.loop = this.total > width - 96; // short lists don't loop
+    const items: ShelfItem[] = [{ x: 0, w: DIVIDER_W + DIVIDER_MARGIN * 2, track: null }];
+    let x = DIVIDER_W + DIVIDER_MARGIN * 2 + SPINE_GAP;
+    for (const t of open.tracks) {
+      items.push({ x, w: t.spineW, track: t });
+      x += t.spineW + SPINE_GAP;
+    }
+    this.total = x;
+    this.loop = this.total > width - TRACK_LEFT * 2; // short lists don't loop
     const copies = this.loop ? Math.ceil(width / this.total) + 2 : 1;
     const track = this.trackEl(20, SPINE_GAP);
-    const cd = cardFor(open.index);
-    this.spines = [];
-    for (let c = 0; c < copies; c++) {
-      track.append(dividerEl(open.name, cd));
-      open.tracks.forEach((t, j) => {
-        const el = spineEl(t, Math.min(900, 40 + j * 28), (e) => this.pickSpine(open, t.index, e));
-        this.spines.push({ index: t.index, inner: el.inner });
-        track.append(el.root);
-      });
-    }
-    this.track = track;
+    this.shelf = { pl: open, items, copies };
     this.crateFaces = [];
+    this.mounted.clear();
+    this.track = track;
     this.bottom.replaceChildren(shelfBackEl(), track, shelfLipEl());
+    this.syncShelf(true);
   }
 
   private trackEl(bottom: number, gap: number): HTMLElement {
-    return h('div', {
-      class: 'track',
-      style: `bottom:${bottom}px;gap:${gap}px`,
-    });
+    return h('div', { class: 'track', style: `bottom:${bottom}px;gap:${gap}px` });
+  }
+
+  /** How far the looping track is shifted left (track coordinates). */
+  private shift(): number {
+    if (!this.loop || this.total <= 0) return 0;
+    const m = ((this.off % this.total) + this.total) % this.total;
+    return this.total + m;
+  }
+
+  /** Mount the spines near the viewport, unmount the rest. */
+  private syncShelf(entering = false): void {
+    const shelf = this.shelf;
+    const track = this.track;
+    if (!shelf || !track) return;
+    const shift = this.shift();
+    this.lastShift = shift;
+    const width = this.root.offsetWidth;
+    const lo = shift - TRACK_LEFT - SHELF_MARGIN;
+    const hi = shift - TRACK_LEFT + width + SHELF_MARGIN;
+    const want = new Set<string>();
+    for (let c = 0; c < shelf.copies; c++) {
+      const base = c * this.total;
+      if (base + this.total < lo || base > hi) continue;
+      shelf.items.forEach((it, i) => {
+        const x = base + it.x;
+        if (x + it.w < lo || x > hi) return;
+        const key = `${c}:${i}`;
+        want.add(key);
+        if (!this.mounted.has(key)) this.mount(key, it, x, entering);
+      });
+    }
+    for (const [key, m] of this.mounted) {
+      if (!want.has(key)) {
+        m.el.remove();
+        this.mounted.delete(key);
+      }
+    }
+  }
+
+  private mount(key: string, it: ShelfItem, x: number, entering: boolean, before?: Element): void {
+    const shelf = this.shelf!;
+    let m: Mounted;
+    if (it.track) {
+      const t = it.track;
+      const delay = entering ? Math.min(900, 40 + t.index * 28) : null;
+      const sp = spineEl(t, x, delay, (e) => this.pickSpine(shelf.pl, t.index, e));
+      m = { el: sp.root, inner: sp.inner, track: t, x };
+      this.applySpine(m);
+    } else {
+      m = { el: dividerEl(shelf.pl.name, cardFor(shelf.pl.index), x, entering ? 0 : null), inner: null, track: null, x };
+    }
+    this.mounted.set(key, m);
+    if (before) this.track!.insertBefore(m.el, before);
+    else this.track!.append(m.el);
+  }
+
+  /** Re-render a track's spines (colour arrived, or it turned unplayable). */
+  private remountTrack(t: Track): void {
+    const shelf = this.shelf;
+    if (!shelf) return;
+    // Snapshot first: mount() re-adds the key, which a live Map iteration would visit again.
+    const hits = [...this.mounted].filter(([, m]) => m.track === t);
+    for (const [key, m] of hits) {
+      const next = m.el.nextSibling as Element | null;
+      m.el.remove();
+      this.mounted.delete(key);
+      this.mount(key, { x: m.x, w: t.spineW, track: t }, m.x, false, next ?? undefined);
+    }
+  }
+
+  private applySpine(m: Mounted): void {
+    if (!m.inner || !m.track || !this.shelf) return;
+    const s = this.s;
+    const onStage = s.nowPl === this.shelf.pl.id ? s.rec : -1;
+    // The picked spine's slot stays empty while its record is on the wall.
+    const out = m.track.index === onStage && !s.discIn;
+    const pulling = s.pulling === m.track.index;
+    m.inner.style.transform = `translateY(${out || pulling ? '-42%' : '0'})`;
+    m.inner.style.opacity = out ? '0' : m.track.playable ? '1' : '0.5';
   }
 
   // ---------------------------------------------------------------- render
 
   private list(id: string): Playlist | undefined {
     return this.lists.find((l) => l.id === id);
+  }
+
+  private currentTrack(): Track {
+    const l = this.list(this.s.nowPl) ?? this.lists[0];
+    return l.tracks[this.s.rec] ?? l.tracks[0];
   }
 
   private setState(patch: Partial<State>): void {
@@ -355,7 +579,7 @@ export class Shop {
   private update(): void {
     const s = this.s;
     const nowList = this.list(s.nowPl) ?? this.lists[0];
-    const cur = nowList.tracks[s.rec] ?? nowList.tracks[0];
+    const cur = this.currentTrack();
     const open = s.pl ? (this.list(s.pl) ?? null) : null;
     const last = s.lastPl ? (this.list(s.lastPl) ?? null) : null;
     const field = wallField(cur.c1);
@@ -390,7 +614,9 @@ export class Shop {
     // Status.
     this.status.style.color = ink;
     this.statusDot.style.background = playing ? '#e63b2e' : '#8a847a';
-    this.statusText.data = `${playing ? 'On the platter' : 'Needle up'} · sample playlists`;
+    this.statusText.data = `${playing ? 'On the platter' : 'Needle up'} · ${this.sourceNote}`;
+    this.statusBtn.hidden = !this.action;
+    this.statusBtn.textContent = this.action?.label ?? '';
 
     // Record + cover.
     const discLabel = `${playing ? 'Lift the needle on ' : 'Drop the needle on '}${cur.title}`;
@@ -439,23 +665,16 @@ export class Shop {
 
     // Floor.
     const view = open ? open.id : '';
-    if (view !== this.builtView) {
+    if (view !== this.builtView || this.floorStale) {
+      const entering = view !== this.builtView;
       this.builtView = view;
       this.builtWidth = this.root.offsetWidth;
+      this.floorStale = false;
       if (open) this.buildShelf(open);
-      else this.buildCrates();
+      else this.buildCrates(entering);
     }
     for (const c of this.crateFaces) c.face.style.transform = `translateY(${s.crPull === c.id ? -80 : 0}px)`;
-    if (open) {
-      const onStage = s.nowPl === open.id ? s.rec : -1;
-      for (const sp of this.spines) {
-        // The picked spine's slot stays empty while its record is on the wall.
-        const out = sp.index === onStage && !s.discIn;
-        const pulling = s.pulling === sp.index;
-        sp.inner.style.transform = `translateY(${out || pulling ? '-42%' : '0'})`;
-        sp.inner.style.opacity = out ? '0' : '1';
-      }
-    }
+    for (const m of this.mounted.values()) this.applySpine(m);
 
     this.updateCursor();
   }
@@ -476,10 +695,9 @@ export class Shop {
     // Floor glide: ease toward the target, loop by wrapping the offset.
     this.off += (this.tgt - this.off) * (1 - Math.exp(-(this.dragging ? GLIDE_K_DRAG : GLIDE_K) * dt));
     if (this.track) {
-      if (this.loop && this.total > 0) {
-        const m = ((this.off % this.total) + this.total) % this.total;
-        this.track.style.transform = `translateX(${(-(this.total + m)).toFixed(1)}px)`;
-      } else this.track.style.transform = 'none';
+      const shift = this.shift();
+      this.track.style.transform = shift ? `translateX(${(-shift).toFixed(1)}px)` : 'none';
+      if (this.shelf && Math.abs(shift - this.lastShift) > 24) this.syncShelf();
     }
 
     // Record spin eases up to 33⅓ rpm and back down to 0.
@@ -491,23 +709,99 @@ export class Shop {
     this.raf = requestAnimationFrame(this.tick);
   };
 
+  // ---------------------------------------------------------------- deck
+
+  private deckEvents: DeckEvents = {
+    // The visitor used YouTube's own controls.
+    playing: () => {
+      if (!this.busy && !this.s.playing) this.setState({ playing: true });
+    },
+    paused: () => {
+      if (!this.busy && this.s.playing) this.setState({ playing: false });
+    },
+    ended: () => this.whenIdle(() => this.step(1)),
+    failed: (code) => this.trackFailed(code),
+  };
+
+  private setPlaying(playing: boolean): void {
+    if (playing === this.s.playing) return;
+    this.setState({ playing });
+    if (playing) this.deck.play();
+    else this.deck.pause();
+  }
+
+  /** The player refused the record on the wall: SOLD OUT, then the next one. */
+  private trackFailed(code: number): void {
+    const t = this.currentTrack();
+    if (!t.playable) return;
+    console.info(`"${t.title}" can't be played here (YouTube error ${code}); skipping.`);
+    t.playable = false;
+    if (t.videoId) {
+      this.unplayable.add(t.videoId);
+      saveJson(UNPLAYABLE_KEY, [...this.unplayable]);
+    }
+    this.remountTrack(t);
+    this.whenIdle(() => {
+      if (this.currentTrack() === t) this.step(1);
+    });
+  }
+
+  private trackColored(t: Track): void {
+    this.remountTrack(t);
+    if (t === this.currentTrack()) this.update();
+  }
+
   // ---------------------------------------------------------------- actions
 
   private later(fn: () => void, ms: number): void {
     this.timers.push(window.setTimeout(fn, ms));
   }
 
+  private whenIdle(fn: () => void): void {
+    if (this.busy) this.later(() => this.whenIdle(fn), 150);
+    else fn();
+  }
+
+  private cancelPick(): void {
+    this.timers.forEach((t) => clearTimeout(t));
+    this.timers = [];
+    this.busy = false;
+  }
+
+  /** Remember the record on the wall, to put it back (paused) after a reload. */
+  private remember(): void {
+    if (this.source !== 'youtube') return;
+    const t = this.currentTrack();
+    saveJson(LAST_KEY, { pl: this.s.nowPl, rec: this.s.rec, videoId: t.videoId ?? null });
+  }
+
+  private recall(): { pl: string; rec: number } | null {
+    const last = loadJson<{ pl: string; rec: number; videoId: string | null } | null>(LAST_KEY, null);
+    const l = last ? this.list(last.pl) : undefined;
+    if (!last || !l) return null;
+    const byIndex = l.tracks[last.rec];
+    if (byIndex && byIndex.videoId === last.videoId && byIndex.playable) return { pl: l.id, rec: byIndex.index };
+    const byVideo = l.tracks.find((t) => t.videoId === last.videoId && t.playable);
+    return byVideo ? { pl: l.id, rec: byVideo.index } : null;
+  }
+
   /** The pick sequence: tuck, fly the cover in, record out, needle down. */
   private load(plId: string, i: number, autoplay: boolean, from: { x: number; y: number }, pullSpine: boolean): void {
+    const target = this.list(plId)?.tracks[i];
+    if (!target) return;
     this.busy = true;
-    this.setState({ discIn: true, playing: false, pulling: pullSpine ? i : null });
+    colorize(target, (t) => this.trackColored(t), true);
+    this.setPlaying(false);
+    this.setState({ discIn: true, pulling: pullSpine ? i : null });
     this.later(() => {
       this.setState({ nowPl: plId, rec: i, flip: this.s.flip + 1, fx: from.x, fy: from.y, pulling: null });
+      this.deck.cue(target);
+      this.remember();
       this.later(() => {
         this.setState({ discIn: false });
         this.later(() => {
-          if (autoplay) this.setState({ playing: true });
           this.busy = false;
+          if (autoplay && target.playable) this.setPlaying(true);
         }, T_NEEDLE);
       }, T_RECORD_OUT);
     }, pullSpine ? T_PULL : T_NO_PULL);
@@ -515,8 +809,9 @@ export class Shop {
 
   private pickSpine(pl: Playlist, i: number, e: MouseEvent): void {
     if (this.justDragged || this.busy) return;
+    if (!pl.tracks[i]?.playable) return;
     if (this.s.nowPl === pl.id && this.s.rec === i) {
-      this.setState({ playing: !this.s.playing });
+      this.toggle();
       return;
     }
     this.load(pl.id, i, AUTOPLAY_ON_PICK, this.flyFrom(e), true);
@@ -530,24 +825,38 @@ export class Shop {
       this.off = 0;
       this.tgt = 0;
       const s = this.s;
+      const front = frontIndex(pl);
       this.setState({ pl: pl.id, lastPl: pl.id, crPull: null });
       // Put the crate's front record on the wall, unless something is playing.
-      if (!s.playing && !(s.nowPl === pl.id && s.rec === 0)) this.load(pl.id, 0, false, from, false);
+      if (!s.playing && !(s.nowPl === pl.id && s.rec === front)) this.load(pl.id, front, false, from, false);
+      // Sample the covers in the background so the spines take their colours.
+      for (const t of pl.tracks) colorize(t, (c) => this.trackColored(c));
     }, T_CRATE_OPEN);
   }
 
   private toggle(): void {
     if (this.busy || this.justDragged) return;
-    this.setState({ playing: !this.s.playing });
+    if (!this.currentTrack().playable) {
+      this.step(1);
+      return;
+    }
+    this.setPlaying(!this.s.playing);
   }
 
-  /** Previous / next within the crate the current record came from. */
+  /** Previous / next playable record within the crate the current one came from. */
   private step(d: number): void {
     if (this.busy) return;
     const l = this.list(this.s.nowPl);
     if (!l) return;
-    const i = (this.s.rec + d + l.tracks.length) % l.tracks.length;
-    this.load(l.id, i, AUTOPLAY_ON_PICK, { x: 0, y: 360 }, false);
+    const n = l.tracks.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (((this.s.rec + d * k) % n) + n) % n;
+      if (l.tracks[i].playable) {
+        this.load(l.id, i, AUTOPLAY_ON_PICK, { x: 0, y: 360 }, false);
+        return;
+      }
+    }
+    this.setPlaying(false); // nothing playable left in this crate
   }
 
   private goCrates(): void {
@@ -618,6 +927,7 @@ export class Shop {
   private onDown(e: PointerEvent): void {
     if (e.button !== 0) return;
     if (this.pt(e).y < DRAG_Y) return;
+    if (e.target instanceof Element && e.target.closest('.panel')) return;
     this.drag = { x: e.clientX, start: this.tgt, moved: false };
   }
 

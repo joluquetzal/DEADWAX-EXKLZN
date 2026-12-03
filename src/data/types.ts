@@ -1,8 +1,10 @@
-// The shape every data source (the sample data now, YouTube later) produces.
+// The shape every data source (sample data, YouTube) produces.
 // One playlist = one crate; one track = one spine / record.
+// Tracks are mutable: colours arrive later (sampled from the cover) and a
+// track can turn unplayable when the player refuses it.
 
 export interface Track {
-  /** Stable id. The YouTube video ID once real data arrives. */
+  /** Unique within the shop (a playlist item can repeat a video). */
   id: string;
   /** Position in the playlist, 0-based. */
   index: number;
@@ -14,13 +16,21 @@ export interface Track {
   c2: string;
   /** Text colour on c1. */
   fg: string;
-  /** CSS background for the cover. A thumbnail URL later. */
+  /** CSS background for the cover (the thumbnail, or a pattern for sample data). */
   art: string;
   /** Side label: A1…An for the first half, B1…Bn for the second. */
   side: string;
   /** Spine size in px (width 42–62, height 236–272). */
   spineW: number;
   spineH: number;
+  /** False for private, deleted or non-embeddable videos (SOLD OUT). */
+  playable: boolean;
+  /** YouTube video ID; absent for sample data. */
+  videoId?: string;
+  /** Cover image URL (YouTube Music art), used for colour sampling. */
+  thumb?: string;
+  /** True once c1 comes from the cover itself rather than the hash palette. */
+  colored?: boolean;
 }
 
 export interface Playlist {

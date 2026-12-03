@@ -13,19 +13,21 @@ status: active
 
 ## Pivots
 
+- 2026-12-03 · Player at real size · the panel scales back up when the shop is scaled down, so the YouTube player never shows smaller than 360×202.
+
 ## UI · Stage and crates
 
 - [x] UI.1 Vite + TypeScript scaffold, `npm run dev` on :5173, the prototype's mock data
 - [x] UI.2 Wall stage: cover, record, tonearm, caption, nav pill, status line
-- [~] UI.3 Player panel at least 356×200, bottom-right of the stage rebalanced (stage: rework)
+- [x] UI.3 Player panel at least 356×200, bottom-right of the stage rebalanced
 - [x] UI.4 Crates floor: milk and wooden crates, divider cards, front record
 - [x] UI.5 Open crate: wooden shelf, spines, front lip with stickers
 - [x] UI.6 Stickers and tape: the prototype's recipes, die-cut look
-- [ ] UI.7 Signed-out state: the "Open the shop" card on the wall
-- [ ] UI.8 Unplayable spines: SOLD OUT sticker, dimmed
+- [x] UI.7 Signed-out state: the "Open the shop" card on the wall
+- [x] UI.8 Unplayable spines: SOLD OUT sticker, dimmed
 - [x] UI.9 Album-colour theming: wall fade, sticker re-theme, ink flips by luminance
-- [ ] UI.10 Loading states: crates slide in as playlists arrive
-- [ ] UI.11 Long playlists: render only the spines near the viewport
+- [~] UI.10 Loading states: crates slide in as playlists arrive (wait: you)
+- [x] UI.11 Long playlists: render only the spines near the viewport
 
 ## MO · Motion
 
@@ -40,31 +42,30 @@ status: active
 
 ## YT · YouTube data
 
-- [ ] YT.1 Google sign-in (token client, `youtube.readonly`), client ID from `.env`
-- [ ] YT.2 `playlists.list` and `playlistItems.list` with paging
-- [ ] YT.3 Cache in IndexedDB and a "refresh crates" action
-- [ ] YT.4 Data mapping: artist without " - Topic", sides A/B, spine sizes from the video ID
-- [ ] YT.5 Real covers, cropped square
-- [ ] YT.6 Album colour from the thumbnail, hash fallback, cached per video
+- [~] YT.1 Google sign-in (token client, `youtube.readonly`), client ID from `.env` (wait: you)
+- [~] YT.2 `playlists.list` and `playlistItems.list` with paging (wait: you)
+- [x] YT.3 Cache in IndexedDB and a "refresh crates" action
+- [x] YT.4 Data mapping: artist without " - Topic", sides A/B, spine sizes from the video ID
+- [x] YT.5 Real covers, cropped square
+- [x] YT.6 Album colour from the thumbnail, hash fallback, cached per video
 
 ## PL · Playback
 
-- [ ] PL.1 IFrame Player wired to drop / lift
-- [ ] PL.2 Previous / next within the crate the song came from
-- [ ] PL.3 Auto-advance at the end of a track, with the full pick animation
-- [ ] PL.4 Errors 101/150, private and deleted videos: mark and skip
-- [ ] PL.5 Playback keeps going while browsing
-- [ ] PL.6 Last crate and track remembered, restored paused
-- [ ] PL.7 Auto-play on pick behind one constant
+- [x] PL.1 IFrame Player wired to drop / lift
+- [x] PL.2 Previous / next within the crate the song came from
+- [x] PL.3 Auto-advance at the end of a track, with the full pick animation
+- [x] PL.4 Errors 101/150, private and deleted videos: mark and skip
+- [x] PL.5 Playback keeps going while browsing
+- [x] PL.6 Last crate and track remembered, restored paused
+- [x] PL.7 Auto-play on pick behind one constant
 
 ## DOC · Setup and README
 
 - [x] DOC.1 `.gitignore` (with `.env`) and `.env.example`
-- [ ] DOC.2 README: Google Cloud setup steps, `.env`, how to run
+- [x] DOC.2 README: Google Cloud setup steps, `.env`, how to run
 - [ ] DOC.3 Google Cloud project, consent screen, OAuth client (wait: you)
 
 ## Open questions
 
 - Picking a song: auto-play (current default) or the demo's click on DROP?
 - Crate order: as YouTube returns them, alphabetical, or drag-to-arrange?
-- The shop scales to fit the window, so below ~920 px of window height the player renders under YouTube's 200 px minimum (e.g. ~254×143 on a 1366×768 laptop). Keep the player at real pixels outside the scaling, or require a tall enough window?

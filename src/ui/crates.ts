@@ -103,9 +103,16 @@ export interface CrateEl {
   face: HTMLElement;
 }
 
-export function crateEl(pl: Playlist, delay: number, onOpen: (e: MouseEvent) => void): CrateEl {
+/** The record standing at the front: the first one that can be played. */
+export function frontIndex(pl: Playlist): number {
+  const i = pl.tracks.findIndex((t) => t.playable);
+  return i < 0 ? 0 : i;
+}
+
+/** delay = entrance stagger in ms, or null for no entrance (already on the floor). */
+export function crateEl(pl: Playlist, delay: number | null, onOpen: (e: MouseEvent) => void): CrateEl {
   const k = pl.index;
-  const front = pl.tracks[0];
+  const front = pl.tracks[frontIndex(pl)];
   const cd = cardFor(k);
   const kind = CRATE[k % CRATE.length];
 
@@ -161,11 +168,11 @@ export function crateEl(pl: Playlist, delay: number, onOpen: (e: MouseEvent) => 
   const root = h(
     'button',
     {
-      class: 'crate rise',
+      class: delay == null ? 'crate' : 'crate rise',
       'data-cur': 'crate',
       'data-label': 'OPEN',
       'aria-label': `Open the ${pl.name} crate. Front record: ${front.title} by ${front.artist}`,
-      style: `pointer-events:auto;position:relative;flex:0 0 ${CRATE_W}px;height:310px;animation-delay:${delay}ms`,
+      style: `pointer-events:auto;position:relative;flex:0 0 ${CRATE_W}px;height:310px;animation-delay:${delay ?? 0}ms`,
       onclick: onOpen,
     },
     ...edges,

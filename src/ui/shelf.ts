@@ -1,4 +1,6 @@
 // The open crate: a long wooden crate with the divider card, spines and a front lip.
+// Items are absolutely positioned along the track so the shop can keep only
+// the ones near the viewport in the DOM (long playlists).
 import type { Track } from '../data/types';
 import { INK } from '../lib/color';
 import { h } from './dom';
@@ -10,15 +12,16 @@ export const DIVIDER_W = 150;
 export const DIVIDER_MARGIN = 14;
 export const SPINE_GAP = 4;
 
-export function dividerEl(name: string, cd: CardStyle): HTMLElement {
+/** delay = entrance stagger in ms, or null when it appears by scrolling. */
+export function dividerEl(name: string, cd: CardStyle, left: number, delay: number | null): HTMLElement {
   return h(
     'div',
     {
-      class: 'rise',
+      class: delay == null ? '' : 'rise',
       style:
-        `position:relative;flex:0 0 ${DIVIDER_W}px;height:300px;margin:0 ${DIVIDER_MARGIN}px;box-sizing:border-box;` +
+        `position:absolute;left:${left + DIVIDER_MARGIN}px;bottom:0;width:${DIVIDER_W}px;height:300px;box-sizing:border-box;` +
         `background:${cd.bg};border:2px solid ${INK};border-radius:8px 8px 0 0;padding:14px 14px 0;` +
-        'transform:rotate(-1.5deg);box-shadow:0 3px 6px rgba(0,0,0,0.3);animation-delay:0ms',
+        `transform:rotate(-1.5deg);box-shadow:0 3px 6px rgba(0,0,0,0.3);animation-delay:${delay ?? 0}ms`,
     },
     h(
       'div',
@@ -36,7 +39,22 @@ export interface SpineEl {
   inner: HTMLElement;
 }
 
-export function spineEl(t: Track, delay: number, onPick: (e: MouseEvent) => void): SpineEl {
+/** A red "SOLD OUT" strip across an unplayable spine. */
+function soldOutEl(): HTMLElement {
+  return h(
+    'span',
+    {
+      'aria-hidden': 'true',
+      style:
+        `position:absolute;left:50%;top:34px;width:78px;margin-left:-39px;padding:3px 0;background:#e63b2e;color:#ffffff;` +
+        `border:2px solid #ffffff;font:400 11px/1 ${FONT.block};text-align:center;letter-spacing:0.04em;` +
+        'transform:rotate(-62deg);filter:drop-shadow(0 2px 2px rgba(0,0,0,0.35))',
+    },
+    'SOLD OUT',
+  );
+}
+
+export function spineEl(t: Track, left: number, delay: number | null, onPick: (e: MouseEvent) => void): SpineEl {
   const inner = h(
     'span',
     {
@@ -56,16 +74,21 @@ export function spineEl(t: Track, delay: number, onPick: (e: MouseEvent) => void
       h('span', { style: 'font-size:10px;line-height:1' }, t.artist),
     ),
   );
+  const classes = ['sp'];
+  if (delay != null) classes.push('rise');
+  if (!t.playable) classes.push('sold');
   const root = h(
     'button',
     {
-      class: 'sp rise',
+      class: classes.join(' '),
       'data-cur': 'sp',
-      'aria-label': `Pull out ${t.title} by ${t.artist}`,
-      style: `pointer-events:auto;position:relative;flex:0 0 ${t.spineW}px;height:${t.spineH}px;animation-delay:${delay}ms`,
+      'aria-label': t.playable ? `Pull out ${t.title} by ${t.artist}` : `${t.title} by ${t.artist}: sold out, can't be played here`,
+      'aria-disabled': t.playable ? false : 'true',
+      style: `pointer-events:auto;position:absolute;left:${left}px;bottom:0;width:${t.spineW}px;height:${t.spineH}px;animation-delay:${delay ?? 0}ms`,
       onclick: onPick,
     },
     inner,
+    t.playable ? null : soldOutEl(),
   );
   return { root, inner };
 }
