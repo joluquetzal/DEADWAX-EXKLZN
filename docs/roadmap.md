@@ -26,7 +26,7 @@ status: active
 - [x] UI.7 Signed-out state: the "Open the shop" card on the wall
 - [x] UI.8 Unplayable spines: SOLD OUT sticker, dimmed
 - [x] UI.9 Album-colour theming: wall fade, sticker re-theme, ink flips by luminance
-- [~] UI.10 Loading states: crates slide in as playlists arrive (wait: you)
+- [x] UI.10 Loading states: crates slide in as playlists arrive
 - [x] UI.11 Long playlists: render only the spines near the viewport
 
 ## MO · Motion
@@ -42,8 +42,8 @@ status: active
 
 ## YT · YouTube data
 
-- [~] YT.1 Google sign-in (token client, `youtube.readonly`), client ID from `.env` (wait: you)
-- [~] YT.2 `playlists.list` and `playlistItems.list` with paging (wait: you)
+- [x] YT.1 Google sign-in (token client, `youtube.readonly`), client ID from `.env`
+- [x] YT.2 `playlists.list` and `playlistItems.list` with paging
 - [x] YT.3 Cache in IndexedDB and a "refresh crates" action
 - [x] YT.4 Data mapping: artist without " - Topic", sides A/B, spine sizes from the video ID
 - [x] YT.5 Real covers, cropped square
@@ -63,7 +63,7 @@ status: active
 
 - [x] DOC.1 `.gitignore` (with `.env`) and `.env.example`
 - [x] DOC.2 README: Google Cloud setup steps, `.env`, how to run
-- [ ] DOC.3 Google Cloud project, consent screen, OAuth client (wait: you)
+- [x] DOC.3 Google Cloud project, consent screen, OAuth client
 
 ## Open questions
 
