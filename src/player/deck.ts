@@ -85,7 +85,10 @@ export class YouTubeDeck implements Deck {
             else if (e.data === PAUSED) events.paused();
             else if (e.data === ENDED) events.ended();
           },
-          onError: (e) => events.failed(e.data),
+          onError: (e) => {
+            this.cued = null; // picking it again must cue it again
+            events.failed(e.data);
+          },
         },
       });
     });

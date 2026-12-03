@@ -98,6 +98,9 @@ const YT_JS = `
       window.__yt.calls.push(['play', this.id]);
       if (this.fails(this.id)) return;
       setTimeout(() => this.emit(1), 30);
+      // Like YouTube enforcing a block (or failing) a few seconds into playback.
+      const late = (window.__ytFailAfter || {})[this.id];
+      if (late) setTimeout(() => this.o.events.onError({ target: this, data: late }), 400);
     }
     pauseVideo() { window.__yt.calls.push(['pause', this.id]); setTimeout(() => this.emit(2), 30); }
     getPlayerState() { return this.state; }
@@ -190,11 +193,19 @@ async function api(route: Route, fake: Fake): Promise<void> {
 }
 
 /** Fake every Google endpoint for this page. Returns the mutable fake state. */
-export async function installFakes(page: Page, opts: { shop?: FakePlaylist[]; failIds?: string[] } = {}): Promise<Fake> {
+export async function installFakes(
+  page: Page,
+  opts: { shop?: FakePlaylist[]; failIds?: string[]; failAfterPlaying?: Record<string, number> } = {},
+): Promise<Fake> {
   const fake: Fake = { shop: opts.shop ?? defaultShop(), expired: false, apiCalls: [] };
-  await page.addInitScript((ids) => {
-    (window as unknown as { __ytFail: string[] }).__ytFail = ids;
-  }, opts.failIds ?? [FAIL_ID]);
+  await page.addInitScript(
+    ([ids, late]) => {
+      const w = window as unknown as { __ytFail: string[]; __ytFailAfter: Record<string, number> };
+      w.__ytFail = ids;
+      w.__ytFailAfter = late;
+    },
+    [opts.failIds ?? [FAIL_ID], opts.failAfterPlaying ?? {}] as const,
+  );
   await page.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'text/javascript', body: GIS_JS }));
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_JS }));
   await page.route('https://www.googleapis.com/youtube/v3/**', (r) => api(r, fake));

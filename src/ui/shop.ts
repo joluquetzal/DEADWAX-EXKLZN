@@ -40,7 +40,19 @@ const T_NEEDLE = 520;
 const T_CRATE_OPEN = 380;
 
 const LAST_KEY = 'crate-digger.last.v1';
-const UNPLAYABLE_KEY = 'crate-digger.unplayable.v1';
+// v2: v1 also stored songs that failed for passing reasons; those get another chance.
+const UNPLAYABLE_KEY = 'crate-digger.unplayable.v2';
+const OLD_UNPLAYABLE_KEYS = ['crate-digger.unplayable.v1'];
+
+/**
+ * YouTube player errors that mean the video itself can't play here:
+ * 100 = removed or private, 101 / 150 = the owner blocks playback outside YouTube.
+ * Anything else (2 = bad request, 5 = player error, …) may pass, so it's not remembered.
+ */
+const BLOCKED_CODES = new Set([100, 101, 150]);
+/** Stop skipping after this many passing errors in a row (something else is wrong). */
+const MAX_PASSING_FAILS = 3;
+const NOTICE_MS = 9000;
 
 const ICON_PLAY =
   '<svg width="22" height="22" viewBox="0 0 24 24" fill="#141210" stroke="#141210" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
@@ -116,6 +128,11 @@ interface Mounted {
 }
 
 export function loadUnplayable(): Set<string> {
+  try {
+    for (const k of OLD_UNPLAYABLE_KEYS) localStorage.removeItem(k);
+  } catch {
+    /* storage blocked */
+  }
   return new Set(loadJson<string[]>(UNPLAYABLE_KEY, []));
 }
 
@@ -124,6 +141,11 @@ export class Shop {
   private lists: Playlist[];
   private source: Source = 'sample';
   private sourceNote = 'sample playlists';
+  /** A passing message that replaces the note for a few seconds. */
+  private notice: string | null = null;
+  private noticeTimer = 0;
+  /** Player errors in a row that weren't "blocked" (see BLOCKED_CODES). */
+  private passingFails = 0;
   private action: Action | null = null;
   private deck: Deck = new SilentDeck();
   private readonly unplayable: Set<string>;
@@ -617,7 +639,7 @@ export class Shop {
     // Status.
     this.status.style.color = ink;
     this.statusDot.style.background = playing ? '#e63b2e' : '#8a847a';
-    this.statusText.data = `${playing ? 'On the platter' : 'Needle up'} · ${this.sourceNote}`;
+    this.statusText.data = `${playing ? 'On the platter' : 'Needle up'} · ${this.notice ?? this.sourceNote}`;
     this.statusBtn.hidden = !this.action;
     this.statusBtn.textContent = this.action?.label ?? '';
 
@@ -722,9 +744,23 @@ export class Shop {
     paused: () => {
       if (!this.busy && this.s.playing) this.setState({ playing: false });
     },
-    ended: () => this.whenIdle(() => this.step(1)),
+    ended: () => {
+      this.passingFails = 0;
+      this.whenIdle(() => this.step(1));
+    },
     failed: (code) => this.trackFailed(code),
   };
+
+  /** Show a message in the status line for a few seconds. */
+  private flash(message: string, ms = NOTICE_MS): void {
+    this.notice = message;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => {
+      this.notice = null;
+      this.update();
+    }, ms);
+    this.update();
+  }
 
   private setPlaying(playing: boolean): void {
     if (playing === this.s.playing) return;
@@ -733,17 +769,34 @@ export class Shop {
     else this.deck.pause();
   }
 
-  /** The player refused the record on the wall: SOLD OUT, then the next one. */
+  /**
+   * The player reported an error for the record on the wall.
+   * Blocked (100/101/150): SOLD OUT for good, then the next record.
+   * Anything else: skip it this time only; after a few in a row, stop and say so.
+   */
   private trackFailed(code: number): void {
     const t = this.currentTrack();
     if (!t.playable) return;
-    console.info(`"${t.title}" can't be played here (YouTube error ${code}); skipping.`);
-    t.playable = false;
-    if (t.videoId) {
-      this.unplayable.add(t.videoId);
-      saveJson(UNPLAYABLE_KEY, [...this.unplayable]);
+    const blocked = BLOCKED_CODES.has(code);
+    console.info(`"${t.title}" (${t.videoId ?? 'no id'}) failed with YouTube error ${code}${blocked ? ': blocked outside YouTube' : ''}.`);
+    if (blocked) {
+      this.passingFails = 0;
+      t.playable = false;
+      if (t.videoId) {
+        this.unplayable.add(t.videoId);
+        saveJson(UNPLAYABLE_KEY, [...this.unplayable]);
+      }
+      this.remountTrack(t);
+      this.flash(`skipped "${t.title}": blocked outside YouTube (error ${code})`);
+    } else {
+      this.passingFails++;
+      if (this.passingFails >= MAX_PASSING_FAILS) {
+        this.setPlaying(false);
+        this.flash(`the YouTube player keeps failing (error ${code}); an ad blocker or extension may be in the way`, 30000);
+        return;
+      }
+      this.flash(`skipped "${t.title}": YouTube player error ${code}`);
     }
-    this.remountTrack(t);
     this.whenIdle(() => {
       if (this.currentTrack() === t) this.step(1);
     });
@@ -835,6 +888,7 @@ export class Shop {
   }
 
   private pick(pl: Playlist, i: number, from: { x: number; y: number }): void {
+    this.passingFails = 0; // a fresh choice gets fresh tries
     if (this.s.nowPl === pl.id && this.s.rec === i) {
       this.toggle();
       return;

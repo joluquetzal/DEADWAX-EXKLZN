@@ -20,7 +20,8 @@ const cues = async (page: Page) => (await ytCalls(page)).filter((c) => c[0] === 
 async function signIn(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await expect(statusText(page)).toContainText('3 crates');
+  // Loading renders every crate as it arrives; slow under parallel headless runs.
+  await expect(statusText(page)).toContainText('3 crates', { timeout: 30_000 });
 }
 
 function crate(page: Page, name: string) {
@@ -200,10 +201,60 @@ test.describe('playing records', () => {
     await expect(caption(page)).toHaveText('Slow Lanes');
     await expect(statusText(page)).toContainText('On the platter');
     await expect(spine(page, 'Blocked Song')).toHaveAttribute('aria-disabled', 'true');
-    expect(await page.evaluate(() => localStorage.getItem('crate-digger.unplayable.v1'))).toContain(FAIL_ID);
+    expect(await page.evaluate(() => localStorage.getItem('crate-digger.unplayable.v2'))).toContain(FAIL_ID);
     await page.reload();
     await openCrate(page, 'Late Night');
     await expect(page.locator('.sp.sold')).toHaveCount(2);
+  });
+
+  test('a block enforced a few seconds into a song (error 150) marks it SOLD OUT and moves on', async ({ page }) => {
+    await installFakes(page, { failAfterPlaying: { [idOf('Slow Lanes')]: 150 } });
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await play(page, 'Slow Lanes');
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(statusText(page)).toContainText('skipped "Slow Lanes": blocked outside YouTube (error 150)');
+    await expect(spine(page, 'Slow Lanes')).toHaveAttribute('aria-disabled', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('crate-digger.unplayable.v2'))).toContain(idOf('Slow Lanes'));
+  });
+
+  test('a passing player error (5) skips the song once but does not mark it SOLD OUT', async ({ page }) => {
+    await installFakes(page, { failAfterPlaying: { [idOf('Slow Lanes')]: 5 } });
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await play(page, 'Slow Lanes');
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(statusText(page)).toContainText('YouTube player error 5');
+    await expect(spine(page, 'Slow Lanes')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('crate-digger.unplayable.v2') ?? '')).not.toContain(idOf('Slow Lanes'));
+  });
+
+  test('when the player keeps failing, it stops skipping and says why', async ({ page }) => {
+    const ids = ['Neon Static', 'Slow Lanes', 'Tunnel Light', 'Rearview'].map(idOf);
+    await installFakes(page, { failIds: [], failAfterPlaying: Object.fromEntries(ids.map((id) => [id, 5])) });
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await spine(page, 'Slow Lanes').click();
+    await expect(statusText(page)).toContainText('keeps failing', { timeout: 20_000 });
+    await expect(statusText(page)).toContainText('Needle up');
+    const before = (await plays(page)).length;
+    await page.waitForTimeout(3000);
+    expect((await plays(page)).length).toBe(before); // no endless skipping
+    await expect(page.locator('.sp.sold')).toHaveCount(1); // only the deleted video
+  });
+
+  test('old SOLD OUT marks from v1 are cleared so those songs get another chance', async ({ page }) => {
+    await installFakes(page);
+    await page.addInitScript((id) => {
+      if (!sessionStorage.getItem('seeded')) {
+        localStorage.setItem('crate-digger.unplayable.v1', JSON.stringify([id]));
+        sessionStorage.setItem('seeded', '1');
+      }
+    }, idOf('Slow Lanes'));
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await expect(spine(page, 'Slow Lanes')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('crate-digger.unplayable.v1'))).toBeNull();
   });
 
   test('playback keeps going while browsing other crates', async ({ page }) => {
