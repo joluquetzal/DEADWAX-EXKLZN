@@ -293,6 +293,8 @@ button {
   inset: 0;
   border-radius: 50%;
   background: repeating-radial-gradient(circle, #0f0c0a 0, #0f0c0a 2px, #241e19 2px, #241e19 3.5px);
+  /* Rotated every frame: keep it on its own layer instead of repainting the grooves. */
+  will-change: transform;
 }
 
 .disc-center {

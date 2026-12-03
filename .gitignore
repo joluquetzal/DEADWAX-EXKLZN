@@ -11,3 +11,7 @@ dist/
 
 # Reference photos of real shops: kept locally, not published
 crate-digger-handoff/crate-digger/references/
+
+# Playwright output
+test-results/
+playwright-report/

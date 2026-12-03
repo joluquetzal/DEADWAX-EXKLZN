@@ -138,7 +138,10 @@ export class Shop {
   private dragging = false;
   private drag: { x: number; start: number; moved: boolean } | null = null;
   private justDragged = false;
+  /** A pick or crate opening is animating; new actions wait in `queued`. */
   private busy = false;
+  /** The latest action asked for while busy; runs when the animation ends. */
+  private queued: (() => void) | null = null;
   private loop = false;
   private total = 0;
   private spinning = false;
@@ -766,6 +769,22 @@ export class Shop {
     this.timers.forEach((t) => clearTimeout(t));
     this.timers = [];
     this.busy = false;
+    this.queued = null;
+  }
+
+  /** The animation finished: run what was asked for meanwhile (latest wins). */
+  private settle(): void {
+    this.busy = false;
+    const next = this.queued;
+    this.queued = null;
+    next?.();
+  }
+
+  /** While busy, remember the action instead of dropping it. Returns true if deferred. */
+  private defer(action: () => void): boolean {
+    if (!this.busy) return false;
+    this.queued = action;
+    return true;
   }
 
   /** Remember the record on the wall, to put it back (paused) after a reload. */
@@ -800,26 +819,38 @@ export class Shop {
       this.later(() => {
         this.setState({ discIn: false });
         this.later(() => {
-          this.busy = false;
           if (autoplay && target.playable) this.setPlaying(true);
+          this.settle();
         }, T_NEEDLE);
       }, T_RECORD_OUT);
     }, pullSpine ? T_PULL : T_NO_PULL);
   }
 
   private pickSpine(pl: Playlist, i: number, e: MouseEvent): void {
-    if (this.justDragged || this.busy) return;
+    if (this.justDragged) return;
     if (!pl.tracks[i]?.playable) return;
+    const from = this.flyFrom(e); // measure now: the spine may scroll away while we wait
+    if (this.defer(() => this.pick(pl, i, from))) return;
+    this.pick(pl, i, from);
+  }
+
+  private pick(pl: Playlist, i: number, from: { x: number; y: number }): void {
     if (this.s.nowPl === pl.id && this.s.rec === i) {
       this.toggle();
       return;
     }
-    this.load(pl.id, i, AUTOPLAY_ON_PICK, this.flyFrom(e), true);
+    this.load(pl.id, i, AUTOPLAY_ON_PICK, from, true);
   }
 
   private openCrate(pl: Playlist, e: MouseEvent): void {
-    if (this.justDragged || this.busy) return;
+    if (this.justDragged) return;
     const from = this.flyFrom(e);
+    if (this.defer(() => this.open(pl, from))) return;
+    this.open(pl, from);
+  }
+
+  private open(pl: Playlist, from: { x: number; y: number }): void {
+    this.busy = true; // a second click (double-click) waits instead of opening twice
     this.setState({ crPull: pl.id });
     this.later(() => {
       this.off = 0;
@@ -827,15 +858,19 @@ export class Shop {
       const s = this.s;
       const front = frontIndex(pl);
       this.setState({ pl: pl.id, lastPl: pl.id, crPull: null });
-      // Put the crate's front record on the wall, unless something is playing.
-      if (!s.playing && !(s.nowPl === pl.id && s.rec === front)) this.load(pl.id, front, false, from, false);
       // Sample the covers in the background so the spines take their colours.
       for (const t of pl.tracks) colorize(t, (c) => this.trackColored(c));
+      // Put the crate's front record on the wall, unless something is playing.
+      if (!s.playing && !(s.nowPl === pl.id && s.rec === front)) {
+        this.busy = false;
+        this.load(pl.id, front, false, from, false);
+      } else this.settle();
     }, T_CRATE_OPEN);
   }
 
   private toggle(): void {
-    if (this.busy || this.justDragged) return;
+    if (this.justDragged) return;
+    if (this.defer(() => this.toggle())) return;
     if (!this.currentTrack().playable) {
       this.step(1);
       return;
@@ -845,7 +880,7 @@ export class Shop {
 
   /** Previous / next playable record within the crate the current one came from. */
   private step(d: number): void {
-    if (this.busy) return;
+    if (this.defer(() => this.step(d))) return;
     const l = this.list(this.s.nowPl);
     if (!l) return;
     const n = l.tracks.length;
