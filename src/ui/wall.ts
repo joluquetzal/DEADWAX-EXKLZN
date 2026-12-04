@@ -1,5 +1,5 @@
 // Sticker layout on the wall and the crate's front lip, and the wall's theme palette.
-import { CREAM, INK, mix } from '../lib/color';
+import { CREAM, INK, hsl, hueSat, lum, wallField } from '../lib/color';
 import { rnd } from '../lib/rand';
 import { RECIPE_COUNT, stk, type Sticker } from './stickers';
 
@@ -44,7 +44,24 @@ export const LIP_STICKERS: Sticker[] = [
   stk(1, '86%', '22px', 0.85, -8),
 ];
 
-/** The 7 colours wall stickers take from the current album. */
-export function themeColors(c1: string, c2: string): string[] {
-  return [c2, mix(c1, '#000000', 0.35), mix(c1, '#ffffff', 0.6), CREAM, mix(c2, '#ffffff', 0.45), INK, mix(c2, c1, 0.5)];
+/**
+ * The 7 colours wall stickers take from the current album: they contrast with the
+ * wall. Hues around the opposite of the album colour, and the opposite brightness:
+ * deep inks on a light wall, bright neon on a dark one. A grey album gets reds.
+ */
+export function themeColors(c1: string): string[] {
+  const [h1, s1] = hueSat(c1);
+  const light = lum(wallField(c1)) > 0.24;
+  const base = s1 < 0.12 ? 10 : h1 + 180;
+  const L = light ? [0.34, 0.26, 0.4, 0.3] : [0.62, 0.7, 0.58, 0.74];
+  const S = light ? 0.8 : 0.95;
+  return [
+    hsl(base, S, L[0]),
+    hsl(base - 40, S, L[1]),
+    hsl(base + 40, S, L[2]),
+    light ? INK : CREAM,
+    hsl(base + 80, S, L[3]),
+    light ? hsl(base, S, 0.2) : '#ffffff',
+    hsl(base - 80, S, L[1]),
+  ];
 }

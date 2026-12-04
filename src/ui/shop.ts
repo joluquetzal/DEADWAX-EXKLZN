@@ -739,7 +739,7 @@ export class Shop {
 
     // Wall takes the album's colour; stickers re-theme with a staggered pop.
     this.root.style.backgroundColor = field;
-    const theme = themeColors(cur.c1, cur.c2);
+    const theme = themeColors(cur.c1);
     for (const w of this.wall) {
       w.pop.className = odd ? 'popB' : 'popA';
       if (!w.pat) {
