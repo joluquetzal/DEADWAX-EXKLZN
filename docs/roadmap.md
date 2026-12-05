@@ -19,6 +19,7 @@ status: done
 - 2026-12-03 · Finished · the shop is done for now; the open questions stay at their defaults.
 - 2026-12-03 · Lag fix · after loading, the page stayed busy ~15 s with many playlists (~120 crates, 1,300+ images). The floor now keeps only nearby crates in the page, sleeve edges use the album colour, colour updates are batched per frame.
 - 2026-12-04 · Contrasting stickers · wall stickers take hues around the opposite of the album colour, with the opposite brightness (deep on light walls, neon on dark ones) instead of shades of the album colour (mockup option D).
+- 2026-12-05 · Crate view · a second way through an open crate, besides the shelf of spines (inspired by the Deadwax demo's shelf / pile switch): the crate seen straight on, covers facing you (mockup option A, chosen over "looking into the crate"). Scrolling moves the front record to the back instead of a flip-clock fall.
 
 ## UI · Stage and crates
 
@@ -75,6 +76,14 @@ status: done
 - [x] FD.1 Crate tabs: ALL / A–Z / # on a wooden rail, counts, empty letters disabled
 - [x] FD.2 Type to dig: typing anywhere filters crates or songs, Enter picks the first, Esc clears
 - [x] FD.3 Song letters on the open crate's lip, by title or by artist
+
+## CV · Crate view
+
+- [x] CV.1 Shelf | Covers switch beside the nav pill while a crate is open
+- [x] CV.2 Switch animation: spines drop in a wave, shelf slides down, caption and player move down, record moves down-left and grows, stickers pop off where the crate goes and new ones pop onto the free wall, the crate rolls in from the right; backwards for Shelf
+- [x] CV.3 The crate straight on: the same crate as on the floor (milk or wood, its stickers), its name on duct tape, a "1 of N" tag; the front record stands high and sways, four close behind it
+- [x] CV.4 Scroll, ↑/↓: the front record goes to the back and the rest move up one (or back); click the front record to play it
+- [x] CV.5 Type to dig in the crate view: the note sits under the crate, the crate keeps only the matches, Enter plays the front one; Esc goes back to the shelf
 
 ## Open questions
 

@@ -266,6 +266,8 @@ button {
   margin-left: -640px;
   z-index: 6;
   pointer-events: none;
+  /* The crate view moves and grows it around the cover's centre. */
+  transform-origin: 590px 280px;
 }
 
 .discb {
@@ -953,6 +955,239 @@ button {
   outline-offset: 3px;
 }
 
+/* ------------------------------------------------------------------ crate view (Covers) */
+
+/* Shelf | Covers, beside the nav pill while a crate is open. */
+.vswitch {
+  position: absolute;
+  left: 376px;
+  top: 22px;
+  z-index: 20;
+  display: flex;
+  padding: 3px;
+  background: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+}
+
+.vswitch[hidden] {
+  display: none;
+}
+
+.vs-ind {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  bottom: 3px;
+  width: 84px;
+  background: var(--cream);
+  border-radius: 999px;
+  transition: transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.vs-btn {
+  position: relative;
+  width: 84px;
+  height: 36px;
+  text-align: center;
+  font: 500 14px var(--font-mono);
+  color: var(--cream);
+  transition: color 0.3s;
+}
+
+.vs-btn[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+/* The extra wall stickers only show in the crate view (the switch pops them on). */
+.wall-extra > span {
+  opacity: 0;
+}
+
+.crate-view {
+  position: absolute;
+  top: 0;
+  left: calc(100% - 515px); /* centre 340 from the right edge, 350 wide */
+  width: 350px;
+  height: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.crate-view[hidden] {
+  display: none;
+}
+
+.cv-anchor,
+.cv-peeks,
+.cv-front {
+  position: absolute;
+}
+
+.cv-peeks,
+.cv-front {
+  inset: 0;
+}
+
+.cv-slot {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-origin: 50% 100%;
+}
+
+.cv-front .cv-slot {
+  pointer-events: auto;
+}
+
+.cv-cover {
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--ink);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.4),
+    0 6px 12px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.cv-cover.sold {
+  filter: saturate(0.35) brightness(0.9);
+}
+
+.cv-label {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  max-width: 80%;
+  padding: 4px 8px;
+  background: var(--cream);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  line-height: 1.05;
+  text-align: left;
+}
+
+.cv-label b {
+  display: block;
+  font: 400 22px/1.05 var(--font-marker);
+}
+
+.cv-label i {
+  display: block;
+  margin-top: 2px;
+  font: 400 13px var(--font-mono);
+  font-style: normal;
+}
+
+.cv-sold {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  padding: 4px 14px;
+  background: #e63b2e;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  font: 400 18px var(--font-block);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-18deg);
+}
+
+.bob .cv-cover {
+  animation: bob 3.4s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.2deg);
+  }
+}
+
+.cv-pick:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 4px;
+}
+
+.shop.ptr .cv-pick[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+/* The crate front stands in front of the covers. */
+.cv-crate {
+  position: absolute;
+  left: 0;
+  z-index: 4;
+}
+
+/* The crate's name on duct tape across the front. */
+.duct {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  z-index: 6;
+  max-width: 300px;
+  padding: 9px 30px 10px;
+  transform: translateX(-50%) rotate(-2deg);
+  text-align: center;
+  color: var(--ink);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.1) 0 2px, transparent 2px 7px),
+    linear-gradient(#c3c6c9, #a4a8ac 48%, #b9bcbf);
+  clip-path: polygon(0 6%, 3% 0, 30% 3%, 62% 0, 97% 4%, 100% 0, 98% 22%, 100% 45%, 97% 66%, 100% 86%, 98% 100%, 70% 97%, 35% 100%, 3% 96%, 0 100%, 2% 76%, 0 52%, 3% 28%);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+}
+
+.duct b {
+  display: block;
+  font: 400 30px/1.05 var(--font-marker);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cv-tag {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 2px 9px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  font: 500 13px var(--font-mono);
+  white-space: nowrap;
+  rotate: -3deg;
+}
+
+.flip-hint {
+  position: absolute;
+  left: calc(100% - 560px);
+  top: 604px;
+  z-index: 6;
+  padding: 3px 12px;
+  background: #ffd23f;
+  border: 2px solid var(--ink);
+  font: 400 17px var(--font-marker);
+  rotate: -4deg;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flip-hint.off {
+  visibility: hidden;
+}
+
+/* In the crate view the dig note sits under the crate (set by the switch). */
+.shop.covers .dig {
+  left: var(--dig-x);
+  top: var(--dig-y);
+}
+
 /* ------------------------------------------------------------------ cursor */
 
 .cur {
@@ -1156,7 +1391,8 @@ button {
     animation-name: fadeA;
   }
   .popA,
-  .popB {
+  .popB,
+  .bob .cv-cover {
     animation: none;
   }
 }

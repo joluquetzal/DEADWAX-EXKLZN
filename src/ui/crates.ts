@@ -45,7 +45,7 @@ export function cardFor(index: number): CardStyle {
   return CARDS[index % CARDS.length];
 }
 
-function milkBody(c: CrateKind): HTMLElement {
+function milkBody(c: CrateKind, height = 140): HTMLElement {
   const holes = Array.from({ length: 10 }, () =>
     h('span', {
       style: 'display:block;border-radius:6px;background:rgba(0,0,0,0.32);box-shadow:inset 0 3px 0 rgba(0,0,0,0.25)',
@@ -55,7 +55,7 @@ function milkBody(c: CrateKind): HTMLElement {
     'span',
     {
       style:
-        `position:absolute;left:0;right:0;bottom:0;height:140px;box-sizing:border-box;background:${c.col};` +
+        `position:absolute;left:0;right:0;bottom:0;height:${height}px;box-sizing:border-box;background:${c.col};` +
         `border:3px solid ${c.bord};border-radius:10px 10px 6px 6px;box-shadow:0 8px 0 rgba(40,12,8,0.45)`,
     },
     h('span', {
@@ -74,12 +74,21 @@ function milkBody(c: CrateKind): HTMLElement {
   );
 }
 
-function woodBody(k: number): HTMLElement {
-  const spots: [string, string, number][] = [
-    ['8%', '12px', 0.75],
-    ['62%', '8px', 0.7],
-    ['36%', '62px', 0.8],
-  ];
+/** Where the wooden crate's three stickers go: x, y, scale. */
+type Spots = [string, string, number][];
+const FLOOR_SPOTS: Spots = [
+  ['8%', '12px', 0.75],
+  ['62%', '8px', 0.7],
+  ['36%', '62px', 0.8],
+];
+/** In the crate view the duct tape runs across the top, so the stickers sit below it. */
+const VIEW_SPOTS: Spots = [
+  ['4%', '80px', 0.8],
+  ['28%', '88px', 0.75],
+  ['50%', '80px', 0.8],
+];
+
+function woodBody(k: number, height = 140, spots = FLOOR_SPOTS): HTMLElement {
   const stickers = spots.map(([x, y, sc], j) =>
     stickerEl(
       stk(Math.floor(rnd(k * 17 + j * 5 + 200) * RECIPE_COUNT), x, y, sc, Math.round(rnd(k * 11 + j + 300) * 40 - 20)),
@@ -89,12 +98,18 @@ function woodBody(k: number): HTMLElement {
     'span',
     {
       style:
-        'position:absolute;left:0;right:0;bottom:0;height:140px;box-sizing:border-box;overflow:hidden;' +
+        `position:absolute;left:0;right:0;bottom:0;height:${height}px;box-sizing:border-box;overflow:hidden;` +
         'background:repeating-linear-gradient(180deg,#c99a5b 0 43px,#8f6a38 43px 46px);border:3px solid #6b4a24;' +
         'border-radius:3px 3px 6px 6px;box-shadow:0 8px 0 rgba(40,12,8,0.45)',
     },
     h('span', { 'aria-hidden': 'true', style: 'position:absolute;inset:0;display:block' }, ...stickers),
   );
+}
+
+/** The crate's front panel for the crate view: the same kind and stickers as on the floor. */
+export function crateFrontEl(pl: Playlist, height: number): HTMLElement {
+  const kind = CRATE[pl.index % CRATE.length];
+  return kind.milk ? milkBody(kind, height) : woodBody(pl.index, height, VIEW_SPOTS);
 }
 
 export interface CrateEl {

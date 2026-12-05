@@ -61,11 +61,16 @@ Testing mode that only you use. Choose **Continue**.
 - **Open crate**: click a spine to put that record on the wall. It plays once the needle drops.
   The letters on the crate's front lip filter its songs, **by title** or **by artist**
   (a leading "The" is ignored).
+- **Shelf | Covers** (beside the crate's name, top left): **Covers** puts the crate up on the
+  wall with its covers facing you. Scroll (or ↑ / ↓) to move the front record to the back;
+  click the front record to play it. Typing digs here too, with the note under the crate.
+  **Esc** goes back to the shelf.
 - **Type to dig**: just start typing, anywhere. A note appears and the crates (or, inside a
   crate, the songs by title or artist) narrow down to those containing what you typed.
   **Enter** opens the first crate or plays the first song; **Esc** clears it.
 - **Play / pause**: click the cover or the record (DROP / LIFT), or the yellow button.
-- **Keys**: ← / → previous / next record in the crate, Space play / pause, Esc back to the crates.
+- **Keys**: ← / → previous / next record in the crate, ↑ / ↓ flip the covers, Space play / pause,
+  Esc back to the shelf, then to the crates.
 - **Refresh crates** (top right) fetches your playlists again. Crates are cached in the
   browser, so the shop opens instantly and without signing in until you refresh.
 - Playback keeps going while you browse other crates; when a song ends, the next one in its crate goes up.

@@ -7,11 +7,12 @@ import { colorize } from '../lib/extract';
 import { loadJson, saveJson } from '../lib/store';
 import { SilentDeck, YouTubeDeck, type Deck, type DeckEvents } from '../player/deck';
 import { CRATE_GAP, CRATE_W, cardFor, crateEl, frontIndex } from './crates';
+import { CV_BOTTOM, CV_RIGHT, CrateView } from './crateview';
 import { h, svg } from './dom';
 import { LETTERS, letterCounts, letterOf, matches } from './filters';
 import { DIVIDER_MARGIN, DIVIDER_W, SPINE_GAP, dividerEl, shelfBackEl, shelfLipEl, spineEl } from './shelf';
 import { stickerEl, type StickerEl } from './stickers';
-import { WALL_STICKERS, themeColors } from './wall';
+import { COVER_STICKERS, WALL_STICKERS, themeColors, type CoverSticker } from './wall';
 
 /** Picking a song plays it once the record is out. false = wait for DROP, as in the Deadwax demo. */
 export const AUTOPLAY_ON_PICK = true;
@@ -41,6 +42,30 @@ const T_NO_PULL = 120;
 const T_RECORD_OUT = 950;
 const T_NEEDLE = 520;
 const T_CRATE_OPEN = 380;
+
+// The crate view. The record and cover move by STAGE_MOVE and grow by STAGE_GROW
+// (around the cover's centre); the shelf, caption and player move down.
+const FRAME_H = 920;
+const STAGE_W = 1280;
+/** The cover's centre in the stage frame (cover at 440,130, 300×300). */
+const COVER_CX = 590;
+const COVER_CY = 280;
+const STAGE_MOVE = { x: -200, y: 70 };
+const STAGE_GROW = 1.15;
+const CAPTION_DROP = 300;
+const PANEL_DROP = 318;
+/** Wheel distance per flip. */
+const FLIP_WHEEL = 40;
+
+/** One part of the Shelf → Covers switch (played backwards for Covers → Shelf). */
+interface SwitchStep {
+  el: HTMLElement;
+  kf: Keyframe[];
+  start: number;
+  dur: number;
+  ease: string;
+}
+type Rect = [number, number, number, number];
 
 const LAST_KEY = 'crate-digger.last.v1';
 // v2: v1 also stored songs that failed for passing reasons; those get another chance.
@@ -254,6 +279,27 @@ export class Shop {
   private digCount!: HTMLElement;
   private emptyNote!: HTMLElement;
 
+  // Two views of the open crate: the shelf of spines, or the crate of covers.
+  private view: 'shelf' | 'covers' = 'shelf';
+  /** The switch animation is running. */
+  private switching = false;
+  private switchAnims: Animation[] = [];
+  private switchGen = 0;
+  private crateView!: CrateView;
+  /** What the crate view shows (crate id + track indexes); '' = fill it afresh. */
+  private cvKey = '';
+  private wheelAcc = 0;
+  private viewSwitch!: HTMLElement;
+  private viewInd!: HTMLElement;
+  private shelfBtn!: HTMLButtonElement;
+  private coversBtn!: HTMLButtonElement;
+  private flipHint!: HTMLElement;
+  private extra: (StickerEl & { s: CoverSticker })[] = [];
+  private floorEl!: HTMLElement;
+  private stage!: HTMLElement;
+  private shelfBack: HTMLElement | null = null;
+  private shelfLip: HTMLElement | null = null;
+
   // Floor.
   /** Next floor rebuild animates every item in (not only new crates). */
   private floorEnter = false;
@@ -394,14 +440,30 @@ export class Shop {
       this.wall.push({ ...el, ti: w.ti, pat: w.pat });
       wallLayer.append(el.root);
     }
+    // More stickers for the wall the shelf leaves free in the crate view.
+    const extraLayer = h('span', { 'aria-hidden': 'true', class: 'wall-stickers wall-extra' });
+    for (const s of COVER_STICKERS) {
+      const el = stickerEl(s, 0.3);
+      this.extra.push({ ...el, s });
+      extraLayer.append(el.root);
+    }
 
     const floor = h('div', { 'aria-hidden': 'true', class: 'floor' });
+    this.floorEl = floor;
 
     // Nav pill: Crates | <playlist name>
     this.segInd = h('span', { 'aria-hidden': 'true', class: 'seg-ind' });
     this.seg1 = h('button', { class: 'seg seg-crates', 'data-cur': 'sp', onclick: () => this.goCrates() }, 'Crates');
     this.seg2 = h('button', { class: 'seg seg-open', 'data-cur': 'sp', onclick: () => this.goOpen() });
     const nav = h('nav', { class: 'nav', 'aria-label': 'Shop' }, h('div', { class: 'pill' }, this.segInd, this.seg1, this.seg2));
+
+    // Shelf | Covers, beside the pill while a crate is open.
+    this.viewInd = h('span', { 'aria-hidden': 'true', class: 'vs-ind' });
+    this.shelfBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('shelf') }, 'Shelf');
+    this.coversBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('covers') }, 'Covers');
+    this.viewSwitch = h('div', { class: 'vswitch', role: 'group', 'aria-label': 'Crate view' }, this.viewInd, this.shelfBtn, this.coversBtn);
+    this.crateView = new CrateView((t, e) => this.pickCover(t, e));
+    this.flipHint = h('div', { 'aria-hidden': 'true', class: 'flip-hint' }, 'scroll to flip');
 
     // Status line + its action (refresh / open the shop).
     this.statusDot = h('span', { class: 'status-dot' });
@@ -455,6 +517,7 @@ export class Shop {
     this.arm = h('div', { 'aria-hidden': 'true', class: 'arm' }, ...this.armParts);
 
     const stage = h('div', { class: 'stage' }, this.disc, this.cover, this.arm);
+    this.stage = stage;
 
     // Caption: artist, title, side sticker + crate.
     this.capArtist = h('span', { class: 'cap-artist' });
@@ -542,7 +605,25 @@ export class Shop {
     this.curText = h('span', { class: 'ct' });
     this.cur = h('div', { 'aria-hidden': 'true', class: 'cur' }, h('span', { class: 'ring' }), h('span', { class: 'dot' }), this.curText);
 
-    root.append(wallLayer, floor, nav, this.status, this.card, this.digNote, stage, this.caption, this.panel, this.bottom, this.rail, this.emptyNote, this.cur);
+    root.append(
+      wallLayer,
+      extraLayer,
+      floor,
+      nav,
+      this.viewSwitch,
+      this.status,
+      this.card,
+      this.digNote,
+      stage,
+      this.caption,
+      this.panel,
+      this.bottom,
+      this.crateView.root,
+      this.flipHint,
+      this.rail,
+      this.emptyNote,
+      this.cur,
+    );
 
     root.addEventListener('pointermove', (e) => this.onMove(e));
     root.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -586,6 +667,8 @@ export class Shop {
     this.floor = { pl: null, items: lists.map((pl, i) => ({ x: i * step, w: CRATE_W, crate: pl })), copies, fresh };
     this.mounted.clear();
     this.track = this.trackEl(CRATES_BOTTOM);
+    this.shelfBack = null;
+    this.shelfLip = null;
     this.bottom.replaceChildren(this.track);
     this.syncFloor(true);
   }
@@ -604,7 +687,9 @@ export class Shop {
     this.floor = { pl: open, items, copies, fresh: new Set() };
     this.mounted.clear();
     this.track = this.trackEl(20);
-    this.bottom.replaceChildren(shelfBackEl(), this.track, shelfLipEl(this.songBar));
+    this.shelfBack = shelfBackEl();
+    this.shelfLip = shelfLipEl(this.songBar);
+    this.bottom.replaceChildren(this.shelfBack, this.track, this.shelfLip);
     this.syncFloor(entering);
   }
 
@@ -740,14 +825,15 @@ export class Shop {
     // Wall takes the album's colour; stickers re-theme with a staggered pop.
     this.root.style.backgroundColor = field;
     const theme = themeColors(cur.c1);
-    for (const w of this.wall) {
+    const paint = (w: StickerEl, ti: number, pat: boolean) => {
       w.pop.className = odd ? 'popB' : 'popA';
-      if (!w.pat) {
-        const bg = theme[w.ti];
-        w.face.style.background = bg;
-        w.face.style.color = onColor(bg);
-      }
-    }
+      if (pat) return;
+      const bg = theme[ti];
+      w.face.style.background = bg;
+      w.face.style.color = onColor(bg);
+    };
+    for (const w of this.wall) paint(w, w.ti, w.pat);
+    for (const x of this.extra) paint(x, x.s.ti, x.s.pat);
 
     // Nav pill.
     this.segInd.style.width = `${open ? 210 : 110}px`;
@@ -757,6 +843,14 @@ export class Shop {
     this.seg2.textContent = open ? open.name : last ? last.name : 'no crate open';
     this.seg1.setAttribute('aria-pressed', String(!open));
     this.seg2.setAttribute('aria-pressed', String(!!open));
+
+    // Shelf | Covers (a crate that went away takes the crate view with it).
+    if (!open && this.view === 'covers') this.resetView();
+    const covers = this.view === 'covers';
+    this.viewSwitch.hidden = !open;
+    this.viewInd.style.transform = `translateX(${covers ? 84 : 0}px)`;
+    this.shelfBtn.setAttribute('aria-pressed', String(!covers));
+    this.coversBtn.setAttribute('aria-pressed', String(covers));
 
     // Status.
     this.status.style.color = ink;
@@ -822,6 +916,7 @@ export class Shop {
       else this.buildCrates(entering);
     }
     this.updateFinding(open);
+    if (open && this.view === 'covers') this.syncCrateView(open);
     for (const m of this.mounted.values()) {
       if (m.face && m.crate) m.face.style.transform = `translateY(${s.crPull === m.crate.id ? -80 : 0}px)`;
       else this.applySpine(m);
@@ -871,7 +966,9 @@ export class Shop {
 
     // Nothing left on the floor.
     const filter = digging ? `"${this.dig.trim()}"` : open ? (this.songLetter ? `${this.songLetter}` : '') : (this.crateLetter ?? '');
-    this.emptyNote.hidden = shown > 0 || !filter;
+    // In the crate view the dig note says it, and the crate keeps what it shows.
+    this.emptyNote.hidden = shown > 0 || !filter || this.view === 'covers';
+    this.flipHint.classList.toggle('off', digging);
     this.emptyNote.textContent = digging ? `nothing in the bins for ${filter}` : `no ${what} under ${filter}`;
   }
 
@@ -966,6 +1063,7 @@ export class Shop {
         saveJson(UNPLAYABLE_KEY, [...this.unplayable]);
       }
       this.remountTrack(t);
+      if (this.view === 'covers') this.crateView.redraw();
       this.flash(`skipped "${t.title}": blocked outside YouTube (error ${code})`);
     } else {
       this.passingFails++;
@@ -1075,13 +1173,23 @@ export class Shop {
     this.pick(pl, i, from);
   }
 
-  private pick(pl: Playlist, i: number, from: { x: number; y: number }): void {
+  /** pullSpine: the spine rises first (on the shelf; not in the crate view). */
+  private pick(pl: Playlist, i: number, from: { x: number; y: number }, pullSpine = this.view === 'shelf'): void {
     this.passingFails = 0; // a fresh choice gets fresh tries
     if (this.s.nowPl === pl.id && this.s.rec === i) {
       this.toggle();
       return;
     }
-    this.load(pl.id, i, AUTOPLAY_ON_PICK, from, true);
+    this.load(pl.id, i, AUTOPLAY_ON_PICK, from, pullSpine);
+  }
+
+  /** The front record in the crate view was clicked. */
+  private pickCover(t: Track, e: MouseEvent): void {
+    const pl = this.s.pl ? this.list(this.s.pl) : undefined;
+    if (!pl || !t.playable) return;
+    const from = this.flyFrom(e);
+    if (this.defer(() => this.pick(pl, t.index, from, false))) return;
+    this.pick(pl, t.index, from, false);
   }
 
   private openCrate(pl: Playlist, e: MouseEvent): void {
@@ -1141,6 +1249,7 @@ export class Shop {
 
   private goCrates(): void {
     if (!this.s.pl) return;
+    this.resetView();
     this.off = 0;
     this.tgt = 0;
     this.dig = '';
@@ -1153,6 +1262,199 @@ export class Shop {
     this.tgt = 0;
     this.dig = '';
     this.setState({ pl: this.s.lastPl });
+  }
+
+  // ---------------------------------------------------------------- shelf / covers
+
+  /**
+   * Switch the open crate between the shelf of spines and the crate of covers.
+   * To covers: the spines drop in a wave, the shelf slides down, the caption
+   * and player move down, the record moves down-left and grows, stickers where
+   * the crate goes pop off, new ones pop onto the free wall, and the crate
+   * rolls in from the right. To the shelf: the same, backwards.
+   */
+  private setView(v: 'shelf' | 'covers'): void {
+    const open = this.s.pl ? this.list(this.s.pl) : undefined;
+    if (v === this.view || this.switching || !open) return;
+    const cov = v === 'covers';
+    this.view = v;
+    this.switching = true;
+    this.wheelAcc = 0;
+    if (cov) {
+      this.cvKey = '';
+      this.crateView.root.hidden = false;
+    } else {
+      this.bottom.style.visibility = '';
+    }
+    this.root.classList.toggle('covers', cov);
+    this.update();
+
+    const steps = this.switchSteps();
+    const total = Math.max(...steps.map((s) => s.start + s.dur));
+    const D = (ms: number) => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : ms);
+    this.switchAnims.forEach((a) => a.cancel());
+    this.switchAnims = steps.map(({ el, kf, start, dur, ease }) =>
+      el.animate(kf, {
+        delay: D(cov ? start : total - start - dur),
+        duration: D(dur),
+        easing: ease,
+        fill: 'both',
+        direction: cov ? 'normal' : 'reverse',
+      }),
+    );
+    const g = ++this.switchGen;
+    void Promise.all(this.switchAnims.map((a) => a.finished)).then(
+      () => {
+        if (g !== this.switchGen) return;
+        this.switching = false;
+        if (cov) {
+          // Shelf rebuilds (a dig) happen out of sight while the crate is shown.
+          this.bottom.style.visibility = 'hidden';
+        } else {
+          this.crateView.root.hidden = true;
+          this.switchAnims.forEach((a) => a.cancel());
+          this.switchAnims = [];
+        }
+        this.update();
+      },
+      () => {},
+    );
+  }
+
+  /** Back to the shelf at once (leaving the crate). */
+  private resetView(): void {
+    if (this.view === 'shelf' && !this.switching) return;
+    this.switchGen++;
+    this.switchAnims.forEach((a) => a.cancel());
+    this.switchAnims = [];
+    this.switching = false;
+    this.view = 'shelf';
+    this.cvKey = '';
+    this.root.classList.remove('covers');
+    this.bottom.style.visibility = '';
+    this.crateView.root.hidden = true;
+  }
+
+  /** Fill the crate view with the crate's songs (or the ones the dig or letter keeps). */
+  private syncCrateView(open: Playlist): void {
+    const list = this.visibleTracks(open);
+    if (!list.length) return; // nothing matches: the crate keeps what it shows
+    const key = `${open.id}:${list.map((t) => t.index).join(',')}`;
+    if (key === this.cvKey) return;
+    // Afresh: the record on the wall goes in front if it is from this crate. A new filter: its first match.
+    const onWall = this.cvKey === '' && this.s.nowPl === open.id ? list.findIndex((t) => t.index === this.s.rec) : -1;
+    this.cvKey = key;
+    this.crateView.show(open, list, Math.max(0, onWall));
+  }
+
+  /** The switch, as steps for the way to covers. Positions depend on the shop's width. */
+  private switchSteps(): SwitchStep[] {
+    const W = this.root.offsetWidth;
+    const steps: SwitchStep[] = [];
+    const add = (el: HTMLElement, kf: Keyframe[], start: number, dur: number, ease = 'cubic-bezier(.45,0,.25,1)') =>
+      steps.push({ el, kf, start, dur, ease });
+    const sink = 'cubic-bezier(.5,0,.8,.4)';
+    const popIn = 'cubic-bezier(.3,.7,.4,1)';
+
+    // The spines and the divider drop out of sight in a wave, left to right.
+    const shift = this.shift();
+    for (const m of this.mounted.values()) {
+      const x = m.x - shift + TRACK_LEFT;
+      if (x > W + 40 || x + 200 < 0) continue;
+      add(m.el, [{ translate: '0 0' }, { translate: '0 -18px', offset: 0.3 }, { translate: '0 340px' }], (Math.max(0, x) / W) * 380, 520, 'ease-in-out');
+    }
+    // The shelf, its lip and the floor slide down.
+    if (this.shelfBack) add(this.shelfBack, [{ translate: '0 0' }, { translate: '0 300px' }], 300, 560, sink);
+    if (this.shelfLip) add(this.shelfLip, [{ translate: '0 0' }, { translate: '0 110px' }], 260, 520, sink);
+    add(this.floorEl, [{ translate: '0 0' }, { translate: '0 240px' }], 300, 560, sink);
+
+    // The caption and the player move down into the space.
+    add(this.caption, [{ translate: '0 0' }, { translate: `0 ${CAPTION_DROP}px` }], 420, 720);
+    const k = parseFloat(this.root.style.getPropertyValue('--panel-k')) || 1;
+    const panelH = this.panel.offsetHeight * k;
+    const panelW = this.panel.offsetWidth * k;
+    const panelTop = this.panel.offsetTop;
+    const drop = Math.min(PANEL_DROP, FRAME_H - 12 - panelTop - panelH);
+    add(this.panel, [{ translate: '0 0' }, { translate: `0 ${drop}px` }], 460, 720);
+
+    // The record and its cover move down and to the left, growing a little.
+    add(
+      this.stage,
+      [{ transform: 'none' }, { transform: `translate(${STAGE_MOVE.x}px,${STAGE_MOVE.y}px) scale(${STAGE_GROW})` }],
+      460,
+      780,
+    );
+
+    // Where things land; stickers there pop off, new ones only go elsewhere.
+    const cx = W - CV_RIGHT;
+    const stageL = (W - STAGE_W) / 2;
+    const moved = (x: number, y: number): [number, number] => [
+      stageL + COVER_CX + STAGE_MOVE.x + (x - COVER_CX) * STAGE_GROW,
+      COVER_CY + STAGE_MOVE.y + (y - COVER_CY) * STAGE_GROW,
+    ];
+    const panelL = W - 32 - panelW;
+    const noteR = Math.min(cx - 18, panelL - 16);
+    const noteL = noteR - 370;
+    this.root.style.setProperty('--dig-x', `${noteL}px`);
+    this.root.style.setProperty('--dig-y', `${CV_BOTTOM + 18}px`);
+    const keep: Rect[] = [
+      [cx - 190, 160, cx + 190, CV_BOTTOM + 14], // the crate and its covers
+      [...moved(430, 120), ...moved(935, 445)], // the record, cover and tonearm
+      [40, 400 + CAPTION_DROP - 10, 440, 890], // the caption
+      [panelL - 10, panelTop + drop - 10, W, FRAME_H], // the player
+      [noteL - 10, CV_BOTTOM + 8, noteR + 10, CV_BOTTOM + 150], // the dig note and the hint
+    ];
+    const hits = (x0: number, y0: number, x1: number, y1: number) =>
+      keep.some(([a, b, c, d]) => x0 < c && x1 > a && y0 < d && y1 > b);
+
+    let j = 0;
+    const stays: Rect[] = [];
+    for (const w of this.wall) {
+      const r = w.root;
+      const x = r.offsetLeft;
+      const y = r.offsetTop;
+      if (!hits(x, y, x + r.offsetWidth, y + r.offsetHeight)) {
+        stays.push([x, y, x + r.offsetWidth, y + r.offsetHeight]);
+        continue;
+      }
+      add(
+        r,
+        [{ scale: '1', rotate: '0deg' }, { scale: '1.18', rotate: '8deg', offset: 0.35 }, { scale: '0', rotate: '-24deg', opacity: 0 }],
+        480 + Math.min(j++, 12) * 45,
+        380,
+        'ease-in',
+      );
+    }
+    if (!this.card.hidden) add(this.card, [{ scale: '1', opacity: 1 }, { scale: '0', opacity: 0 }], 480, 380, 'ease-in');
+
+    // New stickers don't go on the ones that stay either.
+    keep.push(...stays);
+    j = 0;
+    for (const x of this.extra) {
+      const s = x.s;
+      const left = s.at === 'l' ? s.px : s.at === 'r' ? W - s.px : stageL + s.px;
+      x.root.style.left = `${left}px`;
+      x.root.style.top = `${s.py}px`;
+      const off = left < 8 || left + s.w > W - 8 || hits(left, s.py, left + s.w, s.py + s.h);
+      x.root.hidden = off;
+      if (off) continue;
+      add(
+        x.root,
+        [
+          { scale: '0', rotate: '-25deg', opacity: 0 },
+          { scale: '1.15', rotate: '5deg', opacity: 1, offset: 0.6 },
+          { scale: '1', rotate: '0deg', opacity: 1 },
+        ],
+        980 + j++ * 50,
+        420,
+        popIn,
+      );
+    }
+
+    // The crate rolls in from the right; the hint pops on.
+    add(this.crateView.root, [{ translate: '800px 0' }, { translate: '-18px 0', offset: 0.8 }, { translate: '0 0' }], 1050, 780, 'cubic-bezier(.2,.7,.3,1)');
+    add(this.flipHint, [{ scale: '0', opacity: 0 }, { scale: '1.15', opacity: 1, offset: 0.6 }, { scale: '1', opacity: 1 }], 1500, 420, popIn);
+    return steps;
   }
 
   // ---------------------------------------------------------------- finding
@@ -1222,7 +1524,10 @@ export class Shop {
     const open = this.s.pl ? this.list(this.s.pl) : undefined;
     const fly = { x: 0, y: 360 };
     if (open) {
-      const t = this.visibleTracks(open).find((x) => x.playable);
+      // In the crate view the front record is the first match.
+      const shown = this.visibleTracks(open);
+      const front = this.view === 'covers' ? this.crateView.front : undefined;
+      const t = front?.playable && shown.includes(front) ? front : shown.find((x) => x.playable);
       if (!t) return;
       this.digInput.blur();
       if (this.defer(() => this.pick(open, t.index, fly))) return;
@@ -1254,13 +1559,17 @@ export class Shop {
     const er = el.getBoundingClientRect();
     const cx = (er.left + er.width / 2 - rr.left) / p.scale;
     const cy = (er.top + Math.min(er.height, 300 * p.scale) * 0.45 - rr.top) / p.scale;
-    // Cover slot center: x = shop centre - 50 (stage x 590), y = 280.
-    return { x: Math.round(cx - (this.root.offsetWidth / 2 - 50)), y: Math.round(cy - 280) };
+    // Cover slot center: x = shop centre - 50 (stage x 590), y = 280; moved and grown in the crate view.
+    const covers = this.view === 'covers';
+    const k = covers ? STAGE_GROW : 1;
+    const ox = this.root.offsetWidth / 2 - (STAGE_W / 2 - COVER_CX) + (covers ? STAGE_MOVE.x : 0);
+    const oy = COVER_CY + (covers ? STAGE_MOVE.y : 0);
+    return { x: Math.round((cx - ox) / k), y: Math.round((cy - oy) / k) };
   }
 
   private onMove(e: PointerEvent): void {
     const p = this.pt(e);
-    const floor = p.y > WALL_H;
+    const floor = p.y > WALL_H && this.view === 'shelf';
     this.cur.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
     this.cur.style.color = floor ? CREAM : this.ink;
     this.curText.style.color = floor ? INK : this.field;
@@ -1289,6 +1598,7 @@ export class Shop {
 
   private onDown(e: PointerEvent): void {
     if (e.button !== 0) return;
+    if (this.view === 'covers') return;
     if (this.pt(e).y < DRAG_Y) return;
     if (e.target instanceof Element && e.target.closest('.panel')) return;
     this.drag = { x: e.clientX, start: this.tgt, moved: false };
@@ -1307,9 +1617,21 @@ export class Shop {
   }
 
   private onWheel(e: WheelEvent): void {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (this.view === 'covers') {
+      // Anywhere on the wall flips the crate (not over the player).
+      if (e.target instanceof Element && e.target.closest('.panel')) return;
+      e.preventDefault();
+      if (this.switching) return;
+      this.wheelAcc += d;
+      if (Math.abs(this.wheelAcc) >= FLIP_WHEEL) {
+        void this.crateView.step(Math.sign(this.wheelAcc));
+        this.wheelAcc = 0;
+      }
+      return;
+    }
     if (this.pt(e).y < WHEEL_Y) return;
     e.preventDefault();
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     this.tgt += d * WHEEL_FACTOR;
   }
 
@@ -1337,12 +1659,21 @@ export class Shop {
         e.preventDefault();
         this.step(1);
         break;
+      case 'ArrowUp':
+      case 'ArrowDown':
+        // Flip through the crate view.
+        if (this.view !== 'covers' || this.switching) break;
+        e.preventDefault();
+        void this.crateView.step(e.key === 'ArrowDown' ? 1 : -1);
+        break;
       case ' ':
         e.preventDefault(); // also stops a focused button from clicking
         this.toggle();
         break;
       case 'Escape':
-        this.goCrates();
+        // From the crate view back to the shelf, from the shelf back to the crates.
+        if (this.view === 'covers') this.setView('shelf');
+        else this.goCrates();
         break;
     }
   }

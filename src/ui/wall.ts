@@ -36,6 +36,49 @@ export const WALL_STICKERS: WallSticker[] = WALL_POS.map(([x, y], i) => ({
   delay: i * 35,
 }));
 
+/**
+ * Stickers that pop onto the wall the shelf leaves free in the crate view.
+ * `at` says where px counts from: the shop's left edge (l), the centred 1280
+ * stage frame's left edge (c), or the shop's right edge (r). Ones that would
+ * land on the crate, the record, the caption, the player or the dig note are
+ * left out (see Shop.switchSteps).
+ */
+export interface CoverSticker extends Sticker {
+  ti: number;
+  at: 'l' | 'c' | 'r';
+  px: number;
+  py: number;
+}
+
+const COVER_POS: [number, number, number, number, CoverSticker['at']][] = [
+  // [recipe, x, y, rotation, from]
+  [2, 36, 470, -6, 'l'],
+  [12, 150, 520, 10, 'l'],
+  [16, 40, 600, 8, 'l'],
+  [4, 160, 630, -8, 'l'],
+  [10, 240, 548, -8, 'c'],
+  [14, 370, 600, 6, 'c'],
+  [3, 480, 552, -4, 'c'],
+  [11, 290, 652, 6, 'c'],
+  [18, 460, 724, 5, 'c'],
+  [1, 610, 790, -6, 'c'],
+  [15, 760, 724, 8, 'c'],
+  [0, 530, 846, -4, 'c'],
+  [9, 690, 850, 6, 'c'],
+  [19, 850, 808, -8, 'c'],
+  [7, 110, 230, 10, 'r'],
+  [17, 140, 400, -6, 'r'],
+  [6, 100, 540, 8, 'r'],
+];
+
+export const COVER_STICKERS: CoverSticker[] = COVER_POS.map(([k, px, py, r, at], i) => ({
+  ...stk(k, '0px', '0px', 0.85, r),
+  ti: (i * 5 + 2) % 7,
+  at,
+  px,
+  py,
+}));
+
 export const LIP_STICKERS: Sticker[] = [
   stk(2, '2%', '6px', 0.8, -10),
   stk(6, '14%', '22px', 0.9, 8),

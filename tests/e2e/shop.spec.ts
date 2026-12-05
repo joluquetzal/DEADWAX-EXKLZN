@@ -30,7 +30,9 @@ function crate(page: Page, name: string) {
 
 async function openCrate(page: Page, name: string): Promise<void> {
   await crate(page, name).click();
+  // The pill shows the last crate's name before it opens; pressed = open (opening clears a dig).
   await expect(page.locator('.seg-open')).toHaveText(name);
+  await expect(page.locator('.seg-open')).toHaveAttribute('aria-pressed', 'true');
 }
 
 function spine(page: Page, title: string) {
@@ -408,6 +410,71 @@ test.describe('finding crates and songs', () => {
     await page.keyboard.press('Space');
     await expect(statusText(page)).toContainText('Needle up');
     await expect(page.locator('.dig')).toBeHidden();
+  });
+});
+
+// ------------------------------------------------------------------ the crate view
+
+test.describe('the crate view', () => {
+  const front = (page: Page) => page.locator('.cv-front .cv-pick');
+  const tag = (page: Page) => page.locator('.cv-tag');
+
+  test('Covers brings in the crate; scrolling and arrows flip it; Esc goes back to the shelf', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await expect(caption(page)).toHaveText('Neon Static');
+    await page.getByRole('button', { name: 'Covers', exact: true }).click();
+    await expect(page.locator('.duct')).toHaveText('Late Night');
+    await expect(front(page)).toHaveAccessibleName(/^Play Neon Static by /);
+    await expect(tag(page)).toHaveText(/^1 of \d+$/);
+    await expect(spine(page, 'Slow Lanes')).toBeHidden();
+
+    // The player stays whole, inside the window and uncovered.
+    const box = (await page.locator('.player-slot').boundingBox())!;
+    const vp = page.viewportSize()!;
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+    const onTop = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.player-slot'), {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    });
+    expect(onTop).toBe(true);
+
+    await page.mouse.move(vp.width * 0.6, vp.height * 0.4);
+    await page.mouse.wheel(0, 120);
+    await expect(tag(page)).toHaveText(/^2 of /);
+    await expect(front(page)).not.toHaveAccessibleName(/Neon Static/);
+    await unfocus(page);
+    await page.keyboard.press('ArrowUp');
+    await expect(tag(page)).toHaveText(/^1 of /);
+    await expect(front(page)).toHaveAccessibleName(/^Play Neon Static by /);
+
+    await page.keyboard.press('Escape');
+    await expect(spine(page, 'Slow Lanes')).toBeVisible();
+    await expect(page.locator('.crate-view')).toBeHidden();
+    await expect(page.locator('.seg-open')).toHaveText('Late Night'); // still in the crate
+  });
+
+  test('digging in the crate view keeps the matches, with the note under the crate; the front record plays', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await expect(caption(page)).toHaveText('Neon Static');
+    await page.getByRole('button', { name: 'Covers', exact: true }).click();
+    await expect(front(page)).toHaveAccessibleName(/^Play Neon Static by /);
+    await unfocus(page);
+    await page.keyboard.type('tun');
+    await expect(page.locator('.dig')).toBeVisible();
+    await expect(tag(page)).toHaveText('1 of 1');
+    await expect(front(page)).toHaveAccessibleName(/^Play Tunnel Light by /);
+    const note = (await page.locator('.dig').boundingBox())!;
+    const crateBox = (await page.locator('.cv-crate').boundingBox())!;
+    expect(note.y).toBeGreaterThan(crateBox.y + crateBox.height - 8);
+
+    await front(page).click();
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(statusText(page)).toContainText('On the platter');
+    await expect.poll(() => plays(page)).toContain(idOf('Tunnel Light'));
   });
 });
 
