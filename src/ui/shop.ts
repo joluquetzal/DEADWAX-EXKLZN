@@ -54,6 +54,10 @@ const COVER_CY = 280;
 const STAGE_MOVE = { x: -200, y: 70 };
 const STAGE_GROW = 1.15;
 const CAPTION_DROP = 300;
+/** The liner notes in the crate view: from here to the dig note, at most LINER_MAX_W wide. */
+const LINER_LEFT = 48;
+const LINER_TOP = 560;
+const LINER_MAX_W = 620;
 const PANEL_DROP = 318;
 
 /** One part of the Shelf → Covers switch (played backwards for Covers → Shelf). */
@@ -289,6 +293,13 @@ export class Shop {
   private cvKey = '';
   /** The albums in the crate view, in its order. */
   private albums: Album[] = [];
+  /** The album at rest in front of the crate view (its liner notes show). */
+  private frontKey = '';
+  /** What the liner notes show now, to redraw only when it changes. */
+  private linerSig = '';
+  private liner!: HTMLElement;
+  private linerNow!: HTMLElement;
+  private linerBody!: HTMLElement;
   /** The album being played: previous / next stay in it, and it stops at its end. */
   private scope: { pl: string; key: string; title: string; idx: number[] } | null = null;
   private viewSwitch!: HTMLElement;
@@ -466,7 +477,20 @@ export class Shop {
     this.shelfBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('shelf') }, 'Shelf');
     this.coversBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('covers') }, 'Covers');
     this.viewSwitch = h('div', { class: 'vswitch', role: 'group', 'aria-label': 'Crate view' }, this.viewInd, this.shelfBtn, this.coversBtn);
-    this.crateView = new CrateView((r, e) => this.pickAlbum(r, e));
+    this.crateView = new CrateView(
+      (r, e) => this.pickAlbum(r, e),
+      (r) => {
+        this.frontKey = r?.key ?? '';
+        this.liner.classList.remove('moving');
+        this.renderLiner();
+      },
+      () => this.liner.classList.add('moving'),
+    );
+    // Liner notes: in the crate view they replace the caption, for the album in front.
+    this.linerNow = h('div', { class: 'ln-now' });
+    this.linerBody = h('div', { class: 'ln-body' });
+    this.liner = h('section', { class: 'liner', 'aria-label': 'Songs on this album' }, this.linerNow, this.linerBody);
+    this.liner.hidden = true;
     this.flipHint = h('div', { 'aria-hidden': 'true', class: 'flip-hint' }, 'scroll to flip');
 
     // Status line + its action (refresh / open the shop).
@@ -620,6 +644,7 @@ export class Shop {
       this.digNote,
       stage,
       this.caption,
+      this.liner,
       this.panel,
       this.bottom,
       this.crateView.root,
@@ -890,6 +915,7 @@ export class Shop {
 
     // Caption rolls in.
     this.caption.style.color = ink;
+    this.liner.style.color = ink;
     for (const el of this.capSwipes) {
       el.classList.toggle('swA', !odd);
       el.classList.toggle('swB', odd);
@@ -922,7 +948,10 @@ export class Shop {
       else this.buildCrates(entering);
     }
     this.updateFinding(open);
-    if (open && this.view === 'covers') this.syncCrateView(open);
+    if (open && this.view === 'covers') {
+      this.syncCrateView(open);
+      this.renderLiner();
+    }
     for (const m of this.mounted.values()) {
       if (m.face && m.crate) m.face.style.transform = `translateY(${s.crPull === m.crate.id ? -80 : 0}px)`;
       else this.applySpine(m);
@@ -1207,12 +1236,14 @@ export class Shop {
    * in playlist order; previous / next stay in the album, and it stops at its end.
    * Clicking the album that is playing is play / pause.
    */
-  private playAlbum(pl: Playlist, a: Album, from: { x: number; y: number }): void {
-    const first = a.tracks.find((t) => t.playable);
+  private playAlbum(pl: Playlist, a: Album, from: { x: number; y: number }, start?: Track): void {
+    const first = start?.playable ? start : a.tracks.find((t) => t.playable);
     if (!first) return;
     const idx = a.tracks.map((t) => t.index);
     const sc = this.scope;
-    if (sc && sc.pl === pl.id && sc.key === a.key && this.s.nowPl === pl.id && idx.includes(this.s.rec)) {
+    const playingIt = sc && sc.pl === pl.id && sc.key === a.key && this.s.nowPl === pl.id && idx.includes(this.s.rec);
+    // The album (or, from the liner notes, the very song) that is on: play / pause.
+    if (playingIt && (!start || start.index === this.s.rec)) {
       this.toggle();
       return;
     }
@@ -1328,7 +1359,9 @@ export class Shop {
     this.switching = true;
     if (cov) {
       this.cvKey = '';
+      this.linerSig = '';
       this.crateView.root.hidden = false;
+      this.liner.hidden = false;
     } else {
       this.bottom.style.visibility = '';
     }
@@ -1358,6 +1391,7 @@ export class Shop {
           this.bottom.style.visibility = 'hidden';
         } else {
           this.crateView.root.hidden = true;
+          this.liner.hidden = true;
           this.switchAnims.forEach((a) => a.cancel());
           this.switchAnims = [];
         }
@@ -1379,6 +1413,7 @@ export class Shop {
     this.root.classList.remove('covers');
     this.bottom.style.visibility = '';
     this.crateView.root.hidden = true;
+    this.liner.hidden = true;
   }
 
   /**
@@ -1421,6 +1456,76 @@ export class Shop {
     this.crateView.show(open, albums.map((a) => this.recordOf(a)), Math.max(0, onWall));
   }
 
+  /**
+   * The liner notes for the album in front: what is playing, the artist and
+   * album, how many of its songs are in this crate, and those songs (click one
+   * to play the album from there). Redrawn only when something in it changed.
+   */
+  private renderLiner(): void {
+    const open = this.s.pl ? this.list(this.s.pl) : undefined;
+    const a = this.albums.find((x) => x.key === this.frontKey);
+    if (!open || !a || this.view !== 'covers') return;
+    const s = this.s;
+    const cur = this.currentTrack();
+    const sig = [a.key, s.nowPl, s.rec, s.playing, cur.title, a.tracks.map((t) => (t.playable ? 1 : 0)).join('')].join('|');
+    if (sig === this.linerSig) return;
+    const fresh = !this.linerSig.startsWith(`${a.key}|`);
+    this.linerSig = sig;
+
+    // What is on the platter, whichever album is in front.
+    const label = `${s.playing ? 'now playing' : 'needle up'} · ${cur.title}`;
+    if (s.playing) this.linerNow.replaceChildren(h('span', { 'aria-hidden': 'true', class: 'ln-spin' }), label);
+    else this.linerNow.replaceChildren(label);
+
+    const here = s.nowPl === open.id;
+    const n = a.tracks.length;
+    // Down the first column, then the second.
+    const list = h('ol', { class: 'ln-list', style: `--rows:${Math.ceil(n / 2)}` });
+    a.tracks.forEach((t, j) => {
+      const on = here && s.rec === t.index;
+      const row = h(
+        'button',
+        {
+          class: `ln-row${on ? ' on' : ''}${t.playable ? '' : ' sold'}`,
+          'data-cur': 'sp',
+          'aria-label': t.playable ? `Play ${a.title} from ${t.title}` : `${t.title}: sold out, can't be played here`,
+          'aria-disabled': t.playable ? false : 'true',
+          'aria-current': on ? 'true' : false,
+          onclick: (e: MouseEvent) => this.pickAlbumSong(a, t, e),
+        },
+        h('span', { class: 'ln-n' }, String(j + 1).padStart(2, '0')),
+        on && s.playing ? h('span', { 'aria-hidden': 'true', class: 'ln-spin' }) : null,
+        h('span', { class: 'ln-ti' }, t.title),
+      );
+      list.append(h('li', {}, row));
+    });
+    this.linerBody.replaceChildren(
+      h('div', { class: 'ln-artist' }, a.artist),
+      h('div', { class: 'ln-album' }, a.title),
+      h(
+        'div',
+        { class: 'ln-meta' },
+        h('span', { class: 'ln-count' }, a.single ? 'single' : `${n} song${n === 1 ? '' : 's'}`),
+        a.single ? `in the ${open.name} crate` : `of this album in the ${open.name} crate`,
+      ),
+      list,
+    );
+    if (fresh) {
+      this.linerBody.classList.remove('ln-in');
+      void this.linerBody.offsetWidth; // restart the animation
+      this.linerBody.classList.add('ln-in');
+    }
+  }
+
+  /** A song in the liner notes was clicked: play its album from that song. */
+  private pickAlbumSong(a: Album, t: Track, e: MouseEvent): void {
+    const pl = this.s.pl ? this.list(this.s.pl) : undefined;
+    if (!pl || !t.playable) return;
+    const from = this.flyFrom(e);
+    if (this.defer(() => this.playAlbum(pl, a, from, t))) return;
+    this.playAlbum(pl, a, from, t);
+  }
+
   /** The switch, as steps for the way to covers. Positions depend on the shop's width. */
   private switchSteps(): SwitchStep[] {
     const W = this.root.offsetWidth;
@@ -1442,8 +1547,8 @@ export class Shop {
     if (this.shelfLip) add(this.shelfLip, [{ translate: '0 0' }, { translate: '0 110px' }], 260, 520, sink);
     add(this.floorEl, [{ translate: '0 0' }, { translate: '0 240px' }], 300, 560, sink);
 
-    // The caption and the player move down into the space.
-    add(this.caption, [{ translate: '0 0' }, { translate: `0 ${CAPTION_DROP}px` }], 420, 720);
+    // The caption goes (the liner notes take its place) and the player moves down into the space.
+    add(this.caption, [{ translate: '0 0', opacity: 1 }, { translate: `0 ${CAPTION_DROP / 3}px`, opacity: 0 }], 380, 420, 'ease-in');
     const k = parseFloat(this.root.style.getPropertyValue('--panel-k')) || 1;
     const panelH = this.panel.offsetHeight * k;
     const panelW = this.panel.offsetWidth * k;
@@ -1471,10 +1576,13 @@ export class Shop {
     const noteL = noteR - 370;
     this.root.style.setProperty('--dig-x', `${noteL}px`);
     this.root.style.setProperty('--dig-y', `${CV_BOTTOM + 18}px`);
+    // The liner notes reach from the left edge to the dig note.
+    const linerW = Math.min(LINER_MAX_W, noteL - 24 - LINER_LEFT);
+    this.root.style.setProperty('--liner-w', `${linerW}px`);
     const keep: Rect[] = [
       [cx - 190, 160, cx + 190, CV_BOTTOM + 14], // the crate and its covers
       [...moved(430, 120), ...moved(935, 445)], // the record, cover and tonearm
-      [40, 400 + CAPTION_DROP - 10, 440, 890], // the caption
+      [LINER_LEFT - 10, LINER_TOP - 10, LINER_LEFT + linerW + 10, FRAME_H], // the liner notes
       [panelL - 10, panelTop + drop - 10, W, FRAME_H], // the player
       [noteL - 10, CV_BOTTOM + 8, noteR + 10, CV_BOTTOM + 150], // the dig note and the hint
     ];
@@ -1528,6 +1636,7 @@ export class Shop {
     // The crate rolls in from the right; the hint pops on.
     add(this.crateView.root, [{ translate: '800px 0' }, { translate: '-18px 0', offset: 0.8 }, { translate: '0 0' }], 1050, 780, 'cubic-bezier(.2,.7,.3,1)');
     add(this.flipHint, [{ scale: '0', opacity: 0 }, { scale: '1.15', opacity: 1, offset: 0.6 }, { scale: '1', opacity: 1 }], 1500, 420, popIn);
+    add(this.liner, [{ translate: '0 60px', opacity: 0 }, { translate: '0 0', opacity: 1 }], 1250, 560, popIn);
     return steps;
   }
 
@@ -1700,8 +1809,11 @@ export class Shop {
     if (this.view === 'covers') {
       // Anywhere on the wall flips the crate (not over the player).
       if (e.target instanceof Element && e.target.closest('.panel')) return;
+      // A long album's song list scrolls itself.
+      const songs = e.target instanceof Element ? e.target.closest('.ln-list') : null;
+      if (songs && songs.scrollHeight > songs.clientHeight + 1) return;
       e.preventDefault();
-      if (!this.switching) this.crateView.wheel(d);
+      this.crateView.wheel(d);
       return;
     }
     if (this.pt(e).y < WHEEL_Y) return;
@@ -1737,7 +1849,7 @@ export class Shop {
       case 'ArrowUp':
       case 'ArrowDown':
         // Flip through the crate view.
-        if (this.view !== 'covers' || this.switching) break;
+        if (this.view !== 'covers') break;
         e.preventDefault();
         this.crateView.step(e.key === 'ArrowDown' ? 1 : -1);
         break;

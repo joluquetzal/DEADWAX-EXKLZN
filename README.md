@@ -66,7 +66,9 @@ Testing mode that only you use. Choose **Continue**.
   YouTube Music description; editions ("Deluxe", "Remastered"…) count as one album, and
   songs with no album are singles. Scroll (or hold ↑ / ↓) to move records to the back;
   click the front record to play its album: the songs of that album in this playlist, in
-  playlist order, stopping after the last one. Typing digs here too (by album, artist or
+  playlist order, stopping after the last one. The liner notes at the bottom left list the
+  front album's songs in this playlist (and what is playing); click one to play the album
+  from that song. Typing digs here too (by album, artist or
   song), with the note under the crate. **Esc** goes back to the shelf.
 - **Type to dig**: just start typing, anywhere. A note appears and the crates (or, inside a
   crate, the songs by title or artist) narrow down to those containing what you typed.

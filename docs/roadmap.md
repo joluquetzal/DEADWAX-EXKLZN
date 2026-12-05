@@ -88,6 +88,7 @@ status: done
 - [x] CV.6 Albums: the album read from each song's description, songs grouped by album and artist with editions merged, songs without an album as singles; one record per album with "N songs"
 - [x] CV.7 Playing an album: from its first song, previous / next stay in it, the caption says "2 of 5 on <album>", it stops after its last song
 - [x] CV.8 Fluent scrolling: records glide continuously and catch up faster the further behind they are; holding ↑ / ↓ keeps going
+- [x] CV.9 Liner notes in place of the caption (mockup option C): "now playing" tag, artist, album, how many of its songs are in the crate, and those songs in two columns; they follow the front record and dim while it moves; click a song to play the album from it
 
 ## Open questions
 

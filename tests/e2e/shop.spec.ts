@@ -488,11 +488,43 @@ test.describe('the crate view', () => {
     await endSong(page);
     await expect(caption(page)).toHaveText('Tunnel Light');
     await expect(capRow(page)).toContainText('2 of 2 on Underpass');
+    await expect.poll(() => plays(page)).toContain(idOf('Tunnel Light'));
     // …and stops at its end instead of going on through the crate.
     await endSong(page);
     await expect(statusText(page)).toContainText('end of "Underpass"');
     await expect(caption(page)).toHaveText('Tunnel Light');
     await expect(statusText(page)).toContainText('Needle up');
+  });
+
+  test('liner notes list the front album\'s songs in the crate; a song there plays the album from it', async ({ page }) => {
+    await installFakes(page);
+    await signIn(page);
+    await openCrate(page, 'Late Night');
+    await expect(caption(page)).toHaveText('Neon Static');
+    await page.getByRole('button', { name: 'Covers', exact: true }).click();
+    const liner = page.locator('.liner');
+    await expect(liner).toBeVisible();
+    await expect(caption(page)).toBeHidden(); // the liner notes take its place
+    await expect(liner.locator('.ln-album')).toHaveText('Neon Static'); // a single
+    await expect(liner.locator('.ln-count')).toHaveText('single');
+    await expect(liner.locator('.ln-now')).toHaveText('needle up · Neon Static');
+
+    // Flip to the album: its two songs (both editions) are listed.
+    await page.mouse.move(800, 300);
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 120);
+    await expect(front(page)).toHaveAccessibleName(/^Play Underpass by /);
+    await expect(liner.locator('.ln-album')).toHaveText('Underpass');
+    await expect(liner.locator('.ln-count')).toHaveText('2 songs');
+    await expect(liner.locator('.ln-ti')).toHaveText(['Slow Lanes', 'Tunnel Light']);
+
+    await page.getByRole('button', { name: 'Play Underpass from Tunnel Light' }).click();
+    await expect(liner.locator('.ln-now')).toHaveText('now playing · Tunnel Light');
+    await expect(liner.locator('.ln-row.on .ln-ti')).toHaveText('Tunnel Light');
+    await expect.poll(() => plays(page)).toContain(idOf('Tunnel Light'));
+    await expect(capRow(page)).toContainText('2 of 2 on Underpass');
+    // The last song of the album: it stops after it.
+    await endSong(page);
+    await expect(statusText(page)).toContainText('end of "Underpass"');
   });
 });
 

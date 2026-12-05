@@ -1198,6 +1198,202 @@ button {
   visibility: hidden;
 }
 
+/* Liner notes: in the crate view they take the caption's place, for the album in front. */
+.liner {
+  position: absolute;
+  left: 48px;
+  top: 560px;
+  bottom: 14px;
+  width: var(--liner-w, 620px);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  opacity: 0; /* the switch fades it in */
+  transition: color 0.8s;
+}
+
+.liner[hidden] {
+  display: none;
+}
+
+.ln-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--cream);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A small record spinning next to the song that is on. */
+.ln-spin {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #e63b2e 0 22%, #141210 24% 100%);
+  box-shadow: 0 0 0 1.5px var(--cream);
+  animation: ln-spin 1.8s linear infinite;
+}
+
+@keyframes ln-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ln-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+/* The list follows the front record: it dims while the crate moves. */
+.liner.moving .ln-body {
+  opacity: 0.35;
+  transition: opacity 0.2s;
+  pointer-events: none; /* it still shows the album before */
+}
+
+.ln-in {
+  animation: ln-in 0.45s var(--ease) both;
+}
+
+@keyframes ln-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+.ln-artist {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ln-album {
+  max-width: 100%;
+  margin: 4px 0 2px;
+  font: 400 44px/1.05 var(--font-marker);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ln-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.ln-count {
+  padding: 1px 8px;
+  background: #ffd23f;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  font: 400 14px var(--font-marker);
+  transform: rotate(-3deg);
+  white-space: nowrap;
+}
+
+/* Two columns of songs; a long album scrolls inside. */
+.ln-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 3px solid currentColor;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: repeat(var(--rows, 1), auto);
+  grid-auto-flow: column;
+  align-content: start;
+  column-gap: 28px;
+  overflow-y: auto;
+  min-height: 0;
+  width: 100%;
+  scrollbar-width: thin;
+}
+
+.ln-list li {
+  min-width: 0;
+}
+
+.ln-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  font: 500 14px/1.9 var(--font-mono);
+  border-bottom: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
+  transition: transform 0.25s var(--ease);
+}
+
+.ln-row:hover:not(.sold) {
+  transform: translateX(4px);
+}
+
+.ln-row .ln-spin {
+  align-self: center;
+}
+
+.ln-n {
+  flex: 0 0 auto;
+  width: 24px;
+  opacity: 0.65;
+}
+
+.ln-ti {
+  flex: 0 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ln-row.on {
+  font-weight: 700;
+}
+
+.ln-row.on .ln-ti {
+  background: linear-gradient(transparent 58%, rgba(255, 210, 63, 0.9) 58%);
+}
+
+.ln-row.sold {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.shop.ptr .ln-row.sold {
+  cursor: not-allowed;
+}
+
+.ln-row:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 2px;
+}
+
+/* Once it has faded out, the caption is gone for good in the crate view. */
+.shop.covers .caption {
+  visibility: hidden;
+  transition:
+    color 0.8s,
+    visibility 0s 0.8s;
+}
+
 /* In the crate view the dig note sits under the crate (set by the switch). */
 .shop.covers .dig {
   left: var(--dig-x);
@@ -1408,7 +1604,9 @@ button {
   }
   .popA,
   .popB,
-  .bob .cv-cover {
+  .bob .cv-cover,
+  .ln-spin,
+  .ln-in {
     animation: none;
   }
 }

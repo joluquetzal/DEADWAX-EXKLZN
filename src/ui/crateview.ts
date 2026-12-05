@@ -91,7 +91,15 @@ export class CrateView {
   /** Mounted records by unwrapped position. */
   private els = new Map<number, HTMLElement>();
 
-  constructor(private readonly onPick: (r: CrateRecord, e: MouseEvent) => void) {
+  /**
+   * onPick: the front record was clicked. onSettle: a record came to rest in
+   * front (after scrolling, or when filled). onMove: the records started moving.
+   */
+  constructor(
+    private readonly onPick: (r: CrateRecord, e: MouseEvent) => void,
+    private readonly onSettle: (r: CrateRecord | undefined) => void,
+    private readonly onMove: () => void,
+  ) {
     this.layer = h('div', { class: 'cv-records' });
     const anchor = h(
       'div',
@@ -127,6 +135,7 @@ export class CrateView {
     this.pos = this.tgt = start;
     this.acc = 0;
     this.remount();
+    this.onSettle(this.front);
   }
 
   /** Same records, redrawn where they are (one turned SOLD OUT). */
@@ -142,6 +151,7 @@ export class CrateView {
     const here = Math.round(this.pos);
     this.tgt = Math.max(here - MAX_AHEAD, Math.min(here + MAX_AHEAD, this.tgt + d));
     if (reduced()) this.pos = this.tgt;
+    if (!this.raf) this.onMove();
     this.kick();
   }
 
@@ -187,6 +197,7 @@ export class CrateView {
     if (Math.abs(this.tgt - this.pos) < 0.003) this.pos = this.tgt;
     this.render();
     this.raf = this.pos === this.tgt ? 0 : requestAnimationFrame(this.tick);
+    if (!this.raf) this.onSettle(this.front);
   };
 
   private render(): void {
