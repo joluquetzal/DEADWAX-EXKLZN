@@ -416,8 +416,10 @@ test.describe('finding crates and songs', () => {
 // ------------------------------------------------------------------ the crate view
 
 test.describe('the crate view', () => {
-  const front = (page: Page) => page.locator('.cv-front .cv-pick');
+  const front = (page: Page) => page.locator('.cv-pick');
   const tag = (page: Page) => page.locator('.cv-tag');
+  const capRow = (page: Page) => page.locator('.cap-row');
+  const endSong = (page: Page) => page.evaluate(() => (window as unknown as { __yt: { player: { end(): void } } }).__yt.player.end());
 
   test('Covers brings in the crate; scrolling and arrows flip it; Esc goes back to the shelf', async ({ page }) => {
     await installFakes(page);
@@ -427,7 +429,8 @@ test.describe('the crate view', () => {
     await page.getByRole('button', { name: 'Covers', exact: true }).click();
     await expect(page.locator('.duct')).toHaveText('Late Night');
     await expect(front(page)).toHaveAccessibleName(/^Play Neon Static by /);
-    await expect(tag(page)).toHaveText(/^1 of \d+$/);
+    // 6 songs, 5 albums: "Underpass" and "Underpass (Deluxe Edition)" are one.
+    await expect(tag(page)).toHaveText('1 of 5');
     await expect(spine(page, 'Slow Lanes')).toBeHidden();
 
     // The player stays whole, inside the window and uncovered.
@@ -448,6 +451,9 @@ test.describe('the crate view', () => {
     await page.keyboard.press('ArrowUp');
     await expect(tag(page)).toHaveText(/^1 of /);
     await expect(front(page)).toHaveAccessibleName(/^Play Neon Static by /);
+    // Fast: several records at once land where they should.
+    for (let i = 0; i < 7; i++) await page.mouse.wheel(0, 120);
+    await expect(tag(page)).toHaveText('3 of 5');
 
     await page.keyboard.press('Escape');
     await expect(spine(page, 'Slow Lanes')).toBeVisible();
@@ -455,7 +461,7 @@ test.describe('the crate view', () => {
     await expect(page.locator('.seg-open')).toHaveText('Late Night'); // still in the crate
   });
 
-  test('digging in the crate view keeps the matches, with the note under the crate; the front record plays', async ({ page }) => {
+  test('digging in the crate view finds albums by their songs; the album plays its songs and stops at its end', async ({ page }) => {
     await installFakes(page);
     await signIn(page);
     await openCrate(page, 'Late Night');
@@ -466,15 +472,27 @@ test.describe('the crate view', () => {
     await page.keyboard.type('tun');
     await expect(page.locator('.dig')).toBeVisible();
     await expect(tag(page)).toHaveText('1 of 1');
-    await expect(front(page)).toHaveAccessibleName(/^Play Tunnel Light by /);
+    await expect(front(page)).toHaveAccessibleName(/^Play Underpass by Artist 3/);
+    await expect(front(page)).toContainText('2 songs');
     const note = (await page.locator('.dig').boundingBox())!;
     const crateBox = (await page.locator('.cv-crate').boundingBox())!;
     expect(note.y).toBeGreaterThan(crateBox.y + crateBox.height - 8);
 
+    // The album starts at its first song in the crate…
     await front(page).click();
-    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(caption(page)).toHaveText('Slow Lanes');
+    await expect(capRow(page)).toContainText('1 of 2 on Underpass');
     await expect(statusText(page)).toContainText('On the platter');
-    await expect.poll(() => plays(page)).toContain(idOf('Tunnel Light'));
+    await expect.poll(() => plays(page)).toContain(idOf('Slow Lanes'));
+    // …goes on to the next one…
+    await endSong(page);
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(capRow(page)).toContainText('2 of 2 on Underpass');
+    // …and stops at its end instead of going on through the crate.
+    await endSong(page);
+    await expect(statusText(page)).toContainText('end of "Underpass"');
+    await expect(caption(page)).toHaveText('Tunnel Light');
+    await expect(statusText(page)).toContainText('Needle up');
   });
 });
 

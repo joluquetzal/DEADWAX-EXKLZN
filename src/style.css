@@ -1020,25 +1020,41 @@ button {
 }
 
 .cv-anchor,
-.cv-peeks,
-.cv-front {
+.cv-records {
   position: absolute;
 }
 
-.cv-peeks,
-.cv-front {
+.cv-records {
   inset: 0;
 }
 
+/* Every record stands behind the crate front (z-index 4), whatever its order among the records. */
+.cv-anchor {
+  z-index: 3;
+}
+
+/* Placed every frame while gliding; only the front one is clickable (the rest are inert). */
 .cv-slot {
   position: absolute;
   inset: 0;
   display: block;
   transform-origin: 50% 100%;
+  pointer-events: auto;
+  will-change: transform;
 }
 
-.cv-front .cv-slot {
-  pointer-events: auto;
+/* How many of the album's songs are in this crate. */
+.cv-count {
+  position: absolute;
+  right: 8px;
+  top: 10px;
+  padding: 2px 8px;
+  background: #ffd23f;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  font: 400 13px var(--font-marker);
+  white-space: nowrap;
+  transform: rotate(6deg);
 }
 
 .cv-cover {
@@ -1059,7 +1075,7 @@ button {
   position: absolute;
   left: 9px;
   top: 9px;
-  max-width: 80%;
+  max-width: 64%;
   padding: 4px 8px;
   background: var(--cream);
   color: var(--ink);

@@ -41,14 +41,19 @@ export function sideLabel(i: number, n: number): string {
   return i < half ? `A${i + 1}` : `B${i - half + 1}`;
 }
 
+const ALBUMS = ['Night Shift', 'Kitchen Radio', 'Quiet Rooms', 'Tape Deck Summer', 'Second Wind', 'Grey Weather'];
+
 function makeTrack(listId: string, k: number, j: number, count: number): Track {
   const p = (k * 5 + j * 3) % PAL.length;
   const [c1, c2, fg] = PAL[p];
+  // Runs of three songs share an artist and album; every fourth song is a single.
+  const run = Math.floor(j / 3);
   return {
     id: `${listId}-${j}`,
     index: j,
     title: TITLES[(k * 23 + j * 11) % TITLES.length],
-    artist: ARTISTS[(k * 7 + j * 5 + (j >> 1)) % ARTISTS.length],
+    artist: ARTISTS[(k * 7 + run * 5) % ARTISTS.length],
+    album: run % 4 === 3 ? undefined : `${ALBUMS[(k + run) % ALBUMS.length]}${run % 3 === 1 && j % 3 === 2 ? ' (Deluxe Edition)' : ''}`,
     c1,
     c2,
     fg,

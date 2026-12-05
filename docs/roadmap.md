@@ -20,6 +20,7 @@ status: done
 - 2026-12-03 · Lag fix · after loading, the page stayed busy ~15 s with many playlists (~120 crates, 1,300+ images). The floor now keeps only nearby crates in the page, sleeve edges use the album colour, colour updates are batched per frame.
 - 2026-12-04 · Contrasting stickers · wall stickers take hues around the opposite of the album colour, with the opposite brightness (deep on light walls, neon on dark ones) instead of shades of the album colour (mockup option D).
 - 2026-12-05 · Crate view · a second way through an open crate, besides the shelf of spines (inspired by the Deadwax demo's shelf / pile switch): the crate seen straight on, covers facing you (mockup option A, chosen over "looking into the crate"). Scrolling moves the front record to the back instead of a flip-clock fall.
+- 2026-12-05 · Albums in the crate view · the crate view shows one record per album, not per song: the playlist's songs grouped by the album named in their YouTube Music description, editions merged ("Deluxe", "Remastered"…). An album plays only its songs that are in the playlist (the API has no album lookup; searching costs 100 quota units each), in playlist order, and stops at its end. Scrolling glides continuously so fast scrolling runs through many records.
 
 ## UI · Stage and crates
 
@@ -84,6 +85,9 @@ status: done
 - [x] CV.3 The crate straight on: the same crate as on the floor (milk or wood, its stickers), its name on duct tape, a "1 of N" tag; the front record stands high and sways, four close behind it
 - [x] CV.4 Scroll, ↑/↓: the front record goes to the back and the rest move up one (or back); click the front record to play it
 - [x] CV.5 Type to dig in the crate view: the note sits under the crate, the crate keeps only the matches, Enter plays the front one; Esc goes back to the shelf
+- [x] CV.6 Albums: the album read from each song's description, songs grouped by album and artist with editions merged, songs without an album as singles; one record per album with "N songs"
+- [x] CV.7 Playing an album: from its first song, previous / next stay in it, the caption says "2 of 5 on <album>", it stops after its last song
+- [x] CV.8 Fluent scrolling: records glide continuously and catch up faster the further behind they are; holding ↑ / ↓ keeps going
 
 ## Open questions
 

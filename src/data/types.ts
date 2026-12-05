@@ -23,6 +23,8 @@ export interface Track {
   /** Spine size in px (width 42–62, height 236–272). */
   spineW: number;
   spineH: number;
+  /** The album it is from (YouTube Music art tracks say so in their description); absent = a single. */
+  album?: string;
   /** False for private, deleted or non-embeddable videos (SOLD OUT). */
   playable: boolean;
   /** YouTube video ID; absent for sample data. */

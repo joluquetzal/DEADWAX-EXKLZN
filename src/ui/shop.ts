@@ -7,7 +7,8 @@ import { colorize } from '../lib/extract';
 import { loadJson, saveJson } from '../lib/store';
 import { SilentDeck, YouTubeDeck, type Deck, type DeckEvents } from '../player/deck';
 import { CRATE_GAP, CRATE_W, cardFor, crateEl, frontIndex } from './crates';
-import { CV_BOTTOM, CV_RIGHT, CrateView } from './crateview';
+import { groupAlbums, type Album } from '../data/albums';
+import { CV_BOTTOM, CV_RIGHT, CrateView, type CrateRecord } from './crateview';
 import { h, svg } from './dom';
 import { LETTERS, letterCounts, letterOf, matches } from './filters';
 import { DIVIDER_MARGIN, DIVIDER_W, SPINE_GAP, dividerEl, shelfBackEl, shelfLipEl, spineEl } from './shelf';
@@ -54,8 +55,6 @@ const STAGE_MOVE = { x: -200, y: 70 };
 const STAGE_GROW = 1.15;
 const CAPTION_DROP = 300;
 const PANEL_DROP = 318;
-/** Wheel distance per flip. */
-const FLIP_WHEEL = 40;
 
 /** One part of the Shelf → Covers switch (played backwards for Covers → Shelf). */
 interface SwitchStep {
@@ -286,9 +285,12 @@ export class Shop {
   private switchAnims: Animation[] = [];
   private switchGen = 0;
   private crateView!: CrateView;
-  /** What the crate view shows (crate id + track indexes); '' = fill it afresh. */
+  /** What the crate view shows (crate id + albums); '' = fill it afresh. */
   private cvKey = '';
-  private wheelAcc = 0;
+  /** The albums in the crate view, in its order. */
+  private albums: Album[] = [];
+  /** The album being played: previous / next stay in it, and it stops at its end. */
+  private scope: { pl: string; key: string; title: string; idx: number[] } | null = null;
   private viewSwitch!: HTMLElement;
   private viewInd!: HTMLElement;
   private shelfBtn!: HTMLButtonElement;
@@ -374,6 +376,8 @@ export class Shop {
     if (this.crateLetter && !this.crateCounts.has(this.crateLetter)) this.crateLetter = null;
     if (source === 'youtube' && !this.deck.real) this.deck = new YouTubeDeck(this.playerSlot, this.deckEvents);
     if (switching) this.cratesShown.clear();
+    this.scope = null; // songs may have moved; previous / next follow the crate again
+    this.cvKey = '';
 
     const s = this.s;
     if (s.pl && !this.list(s.pl)) s.pl = null;
@@ -462,7 +466,7 @@ export class Shop {
     this.shelfBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('shelf') }, 'Shelf');
     this.coversBtn = h('button', { class: 'vs-btn', 'data-cur': 'sp', onclick: () => this.setView('covers') }, 'Covers');
     this.viewSwitch = h('div', { class: 'vswitch', role: 'group', 'aria-label': 'Crate view' }, this.viewInd, this.shelfBtn, this.coversBtn);
-    this.crateView = new CrateView((t, e) => this.pickCover(t, e));
+    this.crateView = new CrateView((r, e) => this.pickAlbum(r, e));
     this.flipHint = h('div', { 'aria-hidden': 'true', class: 'flip-hint' }, 'scroll to flip');
 
     // Status line + its action (refresh / open the shop).
@@ -893,7 +897,9 @@ export class Shop {
     this.capArtist.textContent = cur.artist;
     this.capTitle.textContent = cur.title;
     this.capSide.textContent = cur.side;
-    this.capCrate.data = `from the ${nowList.name} crate`;
+    const sc = this.scope;
+    const pos = sc && sc.pl === nowList.id && sc.idx.length > 1 ? sc.idx.indexOf(s.rec) : -1;
+    this.capCrate.data = pos >= 0 ? `${pos + 1} of ${sc!.idx.length} on ${sc!.title}` : `from the ${nowList.name} crate`;
 
     // Player panel.
     this.panel.style.backgroundColor = mix(cur.c1, '#000000', 0.55);
@@ -957,9 +963,11 @@ export class Shop {
     }
 
     // Type to dig.
-    const shown = open ? this.visibleTracks(open).length : this.visibleCrates().length;
-    const total = open ? open.tracks.length : this.lists.length;
-    const what = open ? 'songs' : 'crates';
+    // The crate view counts albums.
+    const covers = open && this.view === 'covers';
+    const shown = open ? (covers ? this.visibleAlbums(open).length : this.visibleTracks(open).length) : this.visibleCrates().length;
+    const total = open ? (covers ? groupAlbums(open.tracks).length : open.tracks.length) : this.lists.length;
+    const what = open ? (covers ? 'albums' : 'songs') : 'crates';
     this.digNote.hidden = !digging && document.activeElement !== this.digInput;
     if (this.digInput.value !== this.dig) this.digInput.value = this.dig;
     this.digCount.textContent = digging ? `${shown} of ${total} ${what}${shown ? ' · Enter picks the first' : ''}` : `${total} ${what}`;
@@ -1022,7 +1030,7 @@ export class Shop {
     },
     ended: () => {
       this.passingFails = 0;
-      this.whenIdle(() => this.step(1));
+      this.whenIdle(() => this.step(1, true));
     },
     failed: (code) => this.trackFailed(code),
   };
@@ -1063,7 +1071,7 @@ export class Shop {
         saveJson(UNPLAYABLE_KEY, [...this.unplayable]);
       }
       this.remountTrack(t);
-      if (this.view === 'covers') this.crateView.redraw();
+      if (this.view === 'covers') this.crateView.replace(this.albums.map((a) => this.recordOf(a)));
       this.flash(`skipped "${t.title}": blocked outside YouTube (error ${code})`);
     } else {
       this.passingFails++;
@@ -1075,7 +1083,7 @@ export class Shop {
       this.flash(`skipped "${t.title}": YouTube player error ${code}`);
     }
     this.whenIdle(() => {
-      if (this.currentTrack() === t) this.step(1);
+      if (this.currentTrack() === t) this.step(1, true);
     });
   }
 
@@ -1176,6 +1184,7 @@ export class Shop {
   /** pullSpine: the spine rises first (on the shelf; not in the crate view). */
   private pick(pl: Playlist, i: number, from: { x: number; y: number }, pullSpine = this.view === 'shelf'): void {
     this.passingFails = 0; // a fresh choice gets fresh tries
+    this.scope = null; // a song on its own: the crate plays on after it
     if (this.s.nowPl === pl.id && this.s.rec === i) {
       this.toggle();
       return;
@@ -1183,13 +1192,38 @@ export class Shop {
     this.load(pl.id, i, AUTOPLAY_ON_PICK, from, pullSpine);
   }
 
-  /** The front record in the crate view was clicked. */
-  private pickCover(t: Track, e: MouseEvent): void {
+  /** The front record in the crate view was clicked: play its album. */
+  private pickAlbum(r: CrateRecord, e: MouseEvent): void {
     const pl = this.s.pl ? this.list(this.s.pl) : undefined;
-    if (!pl || !t.playable) return;
+    const a = this.albums.find((x) => x.key === r.key);
+    if (!pl || !a || !r.playable) return;
     const from = this.flyFrom(e);
-    if (this.defer(() => this.pick(pl, t.index, from, false))) return;
-    this.pick(pl, t.index, from, false);
+    if (this.defer(() => this.playAlbum(pl, a, from))) return;
+    this.playAlbum(pl, a, from);
+  }
+
+  /**
+   * Play an album from its first song. Its songs (the ones in this crate) play
+   * in playlist order; previous / next stay in the album, and it stops at its end.
+   * Clicking the album that is playing is play / pause.
+   */
+  private playAlbum(pl: Playlist, a: Album, from: { x: number; y: number }): void {
+    const first = a.tracks.find((t) => t.playable);
+    if (!first) return;
+    const idx = a.tracks.map((t) => t.index);
+    const sc = this.scope;
+    if (sc && sc.pl === pl.id && sc.key === a.key && this.s.nowPl === pl.id && idx.includes(this.s.rec)) {
+      this.toggle();
+      return;
+    }
+    this.passingFails = 0;
+    this.scope = { pl: pl.id, key: a.key, title: a.title, idx };
+    if (this.s.nowPl === pl.id && this.s.rec === first.index) {
+      this.update();
+      if (!this.s.playing) this.setPlaying(true);
+      return;
+    }
+    this.load(pl.id, first.index, AUTOPLAY_ON_PICK, from, false);
   }
 
   private openCrate(pl: Playlist, e: MouseEvent): void {
@@ -1231,20 +1265,33 @@ export class Shop {
     this.setPlaying(!this.s.playing);
   }
 
-  /** Previous / next playable record within the crate the current one came from. */
-  private step(d: number): void {
-    if (this.defer(() => this.step(d))) return;
+  /**
+   * Previous / next playable record within the crate the current one came from,
+   * or within the album being played. auto (a song ended or failed): an album
+   * stops after its last song instead of starting over.
+   */
+  private step(d: number, auto = false): void {
+    if (this.defer(() => this.step(d, auto))) return;
     const l = this.list(this.s.nowPl);
     if (!l) return;
-    const n = l.tracks.length;
+    const sc = this.scope && this.scope.pl === l.id ? this.scope : null;
+    const order = sc ? sc.idx : l.tracks.map((t) => t.index);
+    const at = order.indexOf(this.s.rec);
+    const n = order.length;
     for (let k = 1; k <= n; k++) {
-      const i = (((this.s.rec + d * k) % n) + n) % n;
+      const p = at + d * k;
+      if (sc && auto && (p >= n || p < 0)) {
+        this.setPlaying(false);
+        this.flash(`end of "${sc.title}"`);
+        return;
+      }
+      const i = order[((p % n) + n) % n];
       if (l.tracks[i].playable) {
         this.load(l.id, i, AUTOPLAY_ON_PICK, { x: 0, y: 360 }, false);
         return;
       }
     }
-    this.setPlaying(false); // nothing playable left in this crate
+    this.setPlaying(false); // nothing playable left in this crate (or album)
   }
 
   private goCrates(): void {
@@ -1279,7 +1326,6 @@ export class Shop {
     const cov = v === 'covers';
     this.view = v;
     this.switching = true;
-    this.wheelAcc = 0;
     if (cov) {
       this.cvKey = '';
       this.crateView.root.hidden = false;
@@ -1335,16 +1381,44 @@ export class Shop {
     this.crateView.root.hidden = true;
   }
 
-  /** Fill the crate view with the crate's songs (or the ones the dig or letter keeps). */
+  /**
+   * The crate's albums the crate view shows: all of them, or those the dig finds
+   * (by album, artist or any song in it), or those with a song under the picked letter.
+   */
+  private visibleAlbums(open: Playlist): Album[] {
+    const all = groupAlbums(open.tracks);
+    if (this.dig.trim()) return all.filter((a) => matches(this.dig, a.title, a.artist) || a.tracks.some((t) => matches(this.dig, t.title, t.artist)));
+    if (this.songLetter) {
+      const shown = new Set(this.visibleTracks(open));
+      return all.filter((a) => a.tracks.some((t) => shown.has(t)));
+    }
+    return all;
+  }
+
+  private recordOf(a: Album): CrateRecord {
+    const cover = a.tracks.find((t) => t.playable) ?? a.tracks[0];
+    const n = a.tracks.length;
+    return {
+      key: a.key,
+      title: a.title,
+      artist: a.artist,
+      art: cover.art,
+      playable: a.tracks.some((t) => t.playable),
+      note: a.single ? 'single' : `${n} song${n === 1 ? '' : 's'}`,
+    };
+  }
+
+  /** Fill the crate view with the crate's albums (or the ones the dig or letter keeps). */
   private syncCrateView(open: Playlist): void {
-    const list = this.visibleTracks(open);
-    if (!list.length) return; // nothing matches: the crate keeps what it shows
-    const key = `${open.id}:${list.map((t) => t.index).join(',')}`;
+    const albums = this.visibleAlbums(open);
+    if (!albums.length) return; // nothing matches: the crate keeps what it shows
+    const key = `${open.id}:${albums.map((a) => `${a.key}#${a.tracks.length}`).join('|')}`;
     if (key === this.cvKey) return;
-    // Afresh: the record on the wall goes in front if it is from this crate. A new filter: its first match.
-    const onWall = this.cvKey === '' && this.s.nowPl === open.id ? list.findIndex((t) => t.index === this.s.rec) : -1;
+    // Afresh: the album on the wall goes in front if it is from this crate. A new filter: its first match.
+    const onWall = this.cvKey === '' && this.s.nowPl === open.id ? albums.findIndex((a) => a.tracks.some((t) => t.index === this.s.rec)) : -1;
     this.cvKey = key;
-    this.crateView.show(open, list, Math.max(0, onWall));
+    this.albums = albums;
+    this.crateView.show(open, albums.map((a) => this.recordOf(a)), Math.max(0, onWall));
   }
 
   /** The switch, as steps for the way to covers. Positions depend on the shop's width. */
@@ -1523,11 +1597,16 @@ export class Shop {
   private digPickFirst(): void {
     const open = this.s.pl ? this.list(this.s.pl) : undefined;
     const fly = { x: 0, y: 360 };
-    if (open) {
-      // In the crate view the front record is the first match.
-      const shown = this.visibleTracks(open);
-      const front = this.view === 'covers' ? this.crateView.front : undefined;
-      const t = front?.playable && shown.includes(front) ? front : shown.find((x) => x.playable);
+    if (open && this.view === 'covers') {
+      // The crate view: play the front album if it matches, else the first matching album.
+      const albums = this.visibleAlbums(open).filter((a) => a.tracks.some((t) => t.playable));
+      const a = albums.find((x) => x.key === this.crateView.front?.key) ?? albums[0];
+      if (!a) return;
+      this.digInput.blur();
+      if (this.defer(() => this.playAlbum(open, a, fly))) return;
+      this.playAlbum(open, a, fly);
+    } else if (open) {
+      const t = this.visibleTracks(open).find((x) => x.playable);
       if (!t) return;
       this.digInput.blur();
       if (this.defer(() => this.pick(open, t.index, fly))) return;
@@ -1622,12 +1701,7 @@ export class Shop {
       // Anywhere on the wall flips the crate (not over the player).
       if (e.target instanceof Element && e.target.closest('.panel')) return;
       e.preventDefault();
-      if (this.switching) return;
-      this.wheelAcc += d;
-      if (Math.abs(this.wheelAcc) >= FLIP_WHEEL) {
-        void this.crateView.step(Math.sign(this.wheelAcc));
-        this.wheelAcc = 0;
-      }
+      if (!this.switching) this.crateView.wheel(d);
       return;
     }
     if (this.pt(e).y < WHEEL_Y) return;
@@ -1645,7 +1719,8 @@ export class Shop {
       this.startDig(e.key);
       return;
     }
-    if (e.repeat) return;
+    // Holding ↑ / ↓ keeps flipping through the crate view.
+    if (e.repeat && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     if (e.key === 'Escape' && this.dig) {
       this.clearDig();
       return;
@@ -1664,7 +1739,7 @@ export class Shop {
         // Flip through the crate view.
         if (this.view !== 'covers' || this.switching) break;
         e.preventDefault();
-        void this.crateView.step(e.key === 'ArrowDown' ? 1 : -1);
+        this.crateView.step(e.key === 'ArrowDown' ? 1 : -1);
         break;
       case ' ':
         e.preventDefault(); // also stops a focused button from clicking

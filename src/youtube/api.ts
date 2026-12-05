@@ -30,6 +30,8 @@ export interface YtPlaylistItem {
     title: string;
     position: number;
     videoOwnerChannelTitle?: string;
+    /** The video's description; art tracks name their album in it (see albumOf). */
+    description?: string;
     thumbnails?: YtThumbs;
     resourceId: { videoId: string };
   };

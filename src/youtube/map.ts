@@ -1,4 +1,5 @@
 // API results → crates and records.
+import { albumOf } from '../data/albums';
 import { sideLabel } from '../data/mock';
 import type { Playlist, Track } from '../data/types';
 import { applyColor, cachedColor } from '../lib/extract';
@@ -42,6 +43,7 @@ function mapTrack(it: YtPlaylistItem, j: number, n: number, unplayable: Readonly
     side: sideLabel(j, n),
     spineW: 42 + (h % 5) * 5,
     spineH: 236 + ((h >>> 3) % 4) * 12,
+    album: gone ? undefined : albumOf(it.snippet.description),
     playable: !gone && !unplayable.has(videoId),
     videoId,
     thumb,
